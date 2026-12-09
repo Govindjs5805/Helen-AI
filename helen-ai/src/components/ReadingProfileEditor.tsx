@@ -130,25 +130,24 @@ export function ReadingProfileEditor({ preferences, onChange, onPreset }: Readin
       </fieldset>
 
       <section aria-label="Reading style comparison">
-        <h3 className="mb-2 text-sm font-semibold">Preview and compare three styles</h3>
-        <div className="grid gap-3 md:grid-cols-3">
+        <h3 className="mb-2 text-sm font-semibold">Compare fonts</h3>
+        <div className="grid gap-2 md:grid-cols-3">
           {(['atkinson', 'lexend', 'verdana'] as const).map(font => (
             <button
               key={font}
               type="button"
               onClick={() => update('font', font)}
               aria-pressed={preferences.font === font}
-              className="min-w-0 rounded-xl border border-[#C3D7FC] bg-surface p-3 text-left transition-all hover:-translate-y-0.5 hover:border-[#2875FB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2875FB] dark:border-[#39518f]"
+              className="reading-font-card min-w-0 rounded-2xl border border-[#C3D7FC] bg-surface px-4 py-3 text-left transition-all hover:-translate-y-0.5 hover:border-[#2875FB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2875FB] dark:border-[#39518f]"
               style={{ fontFamily: ({ atkinson: "'Atkinson Hyperlegible', Verdana, sans-serif", lexend: "'Lexend', Verdana, sans-serif", verdana: 'Verdana, sans-serif' })[font] }}
             >
-              <span className="block text-xs font-semibold capitalize">{font}</span>
-              <span className="mt-1 block text-sm">{SAMPLE}</span>
+              <span className="block text-base font-semibold capitalize">{font}</span>
             </button>
           ))}
         </div>
       </section>
 
-      <div className="rounded-lg border border-text/15 p-4" style={{ background: PREVIEW_TINTS[preferences.background_tint], color: preferences.text_color, fontFamily: PREVIEW_FONTS[preferences.font], fontSize: `${preferences.text_scale}%`, letterSpacing: `${preferences.letter_spacing}em`, wordSpacing: `${preferences.word_spacing}em`, lineHeight: preferences.line_height }}>
+      <div className="reading-preview rounded-lg border border-text/15 p-4" style={{ background: PREVIEW_TINTS[preferences.background_tint], color: preferences.text_color, fontFamily: PREVIEW_FONTS[preferences.font], fontSize: `${preferences.text_scale}%`, letterSpacing: `${preferences.letter_spacing}em`, wordSpacing: `${preferences.word_spacing}em`, lineHeight: preferences.line_height }}>
         <p style={{ maxWidth: `${preferences.max_line_chars}ch` }}>{SAMPLE}</p>
       </div>
     </div>

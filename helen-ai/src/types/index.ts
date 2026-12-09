@@ -86,6 +86,7 @@ export interface AttentionPreferences {
   tldr_first: boolean
   accountability_prompts: boolean
   weekly_goal: number
+  daily_study_minutes?: number
 }
 
 export interface StudentProfile {

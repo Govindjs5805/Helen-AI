@@ -20,11 +20,12 @@ const PREVIEW_FONTS: Record<ReadingPreferences['font'], string> = {
 
 interface ReadingProfileEditorProps {
   preferences: ReadingPreferences
+  activePreset: 'easy' | 'maximum' | 'custom' | null
   onChange: (preferences: ReadingPreferences) => void
   onPreset: (preset: 'easy' | 'maximum' | 'custom') => void
 }
 
-export function ReadingProfileEditor({ preferences, onChange, onPreset }: ReadingProfileEditorProps) {
+export function ReadingProfileEditor({ preferences, activePreset, onChange, onPreset }: ReadingProfileEditorProps) {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([])
 
   useEffect(() => {
@@ -51,9 +52,24 @@ export function ReadingProfileEditor({ preferences, onChange, onPreset }: Readin
       <fieldset className="space-y-3">
         <legend className="text-sm font-semibold">Starting point</legend>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => onPreset('easy')} className="min-h-11 rounded-xl border border-[#2875FB] px-3 py-2 text-sm font-medium text-[#1E3FB2] transition-colors hover:bg-[#2875FB] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2875FB]">Easy reading</button>
-          <button type="button" onClick={() => onPreset('maximum')} className="min-h-11 rounded-xl border border-[#2875FB] px-3 py-2 text-sm font-medium text-[#1E3FB2] transition-colors hover:bg-[#2875FB] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2875FB]">Max support</button>
-          <button type="button" onClick={() => onPreset('custom')} className="min-h-11 rounded-xl border border-[#2875FB] px-3 py-2 text-sm font-medium text-[#1E3FB2] transition-colors hover:bg-[#2875FB] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2875FB]">Custom</button>
+          <button type="button" aria-pressed={activePreset === 'easy'} onClick={() => onPreset('easy')} className={[
+            'min-h-11 rounded-xl border px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2875FB]',
+            activePreset === 'easy'
+              ? 'border-transparent bg-[#2875FB] text-white shadow-lg shadow-[#2875FB]/20'
+              : 'border-[#2875FB] text-[#1E3FB2] hover:bg-[#2875FB] hover:text-white',
+          ].join(' ')}>Easy reading</button>
+          <button type="button" aria-pressed={activePreset === 'maximum'} onClick={() => onPreset('maximum')} className={[
+            'min-h-11 rounded-xl border px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2875FB]',
+            activePreset === 'maximum'
+              ? 'border-transparent bg-[#2875FB] text-white shadow-lg shadow-[#2875FB]/20'
+              : 'border-[#2875FB] text-[#1E3FB2] hover:bg-[#2875FB] hover:text-white',
+          ].join(' ')}>Max support</button>
+          <button type="button" aria-pressed={activePreset === 'custom'} onClick={() => onPreset('custom')} className={[
+            'min-h-11 rounded-xl border px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2875FB]',
+            activePreset === 'custom'
+              ? 'border-transparent bg-[#2875FB] text-white shadow-lg shadow-[#2875FB]/20'
+              : 'border-[#2875FB] text-[#1E3FB2] hover:bg-[#2875FB] hover:text-white',
+          ].join(' ')}>Custom</button>
           <button type="button" onClick={() => update('font', 'atkinson')} className="min-h-11 rounded-xl border border-text/25 px-3 py-2 text-sm transition-colors hover:border-[#2875FB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2875FB]">Try 3 styles</button>
         </div>
       </fieldset>

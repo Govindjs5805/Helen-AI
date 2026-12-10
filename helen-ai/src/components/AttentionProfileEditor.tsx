@@ -2,11 +2,12 @@ import type { AttentionPreferences } from '@/types'
 
 interface AttentionProfileEditorProps {
   preferences: AttentionPreferences
+  activePreset: 'light' | 'strong' | 'custom' | null
   onChange: (preferences: AttentionPreferences) => void
   onPreset: (preset: 'light' | 'strong' | 'custom') => void
 }
 
-export function AttentionProfileEditor({ preferences, onChange, onPreset }: AttentionProfileEditorProps) {
+export function AttentionProfileEditor({ preferences, activePreset, onChange, onPreset }: AttentionProfileEditorProps) {
   function update<K extends keyof AttentionPreferences>(key: K, value: AttentionPreferences[K]) {
     onChange({ ...preferences, [key]: value })
   }
@@ -21,9 +22,24 @@ export function AttentionProfileEditor({ preferences, onChange, onPreset }: Atte
       <fieldset className="space-y-2">
         <legend className="text-sm font-semibold">Starting point</legend>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => onPreset('light')} className="min-h-11 rounded-xl border border-[#2875FB] px-4 py-2 font-semibold text-[#1E3FB2] transition-colors hover:bg-[#2875FB] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2875FB]">Light support</button>
-          <button type="button" onClick={() => onPreset('strong')} className="min-h-11 rounded-xl border border-[#2875FB] px-4 py-2 font-semibold text-[#1E3FB2] transition-colors hover:bg-[#2875FB] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2875FB]">Strong focus support</button>
-          <button type="button" onClick={() => onPreset('custom')} className="min-h-11 rounded-xl border border-text/25 px-4 py-2 transition-colors hover:border-[#2875FB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2875FB]">Custom</button>
+          <button type="button" aria-pressed={activePreset === 'light'} onClick={() => onPreset('light')} className={[
+            'min-h-11 rounded-xl border px-4 py-2 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2875FB]',
+            activePreset === 'light'
+              ? 'border-transparent bg-[#2875FB] text-white shadow-lg shadow-[#2875FB]/20'
+              : 'border-[#2875FB] text-[#1E3FB2] hover:bg-[#2875FB] hover:text-white',
+          ].join(' ')}>Light support</button>
+          <button type="button" aria-pressed={activePreset === 'strong'} onClick={() => onPreset('strong')} className={[
+            'min-h-11 rounded-xl border px-4 py-2 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2875FB]',
+            activePreset === 'strong'
+              ? 'border-transparent bg-[#2875FB] text-white shadow-lg shadow-[#2875FB]/20'
+              : 'border-[#2875FB] text-[#1E3FB2] hover:bg-[#2875FB] hover:text-white',
+          ].join(' ')}>Strong focus support</button>
+          <button type="button" aria-pressed={activePreset === 'custom'} onClick={() => onPreset('custom')} className={[
+            'min-h-11 rounded-xl border px-4 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2875FB]',
+            activePreset === 'custom'
+              ? 'border-transparent bg-[#2875FB] text-white shadow-lg shadow-[#2875FB]/20'
+              : 'border-text/25 hover:border-[#2875FB]',
+          ].join(' ')}>Custom</button>
         </div>
       </fieldset>
 

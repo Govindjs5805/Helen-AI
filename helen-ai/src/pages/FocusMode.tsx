@@ -4,6 +4,12 @@ import { useAuth } from '@/context/AuthContext'
 import { useReadingTheme } from '@/context/ReadingThemeContext'
 import { useFocusTimer } from '@/hooks/useFocusTimer'
 
+const FOCUS_DURATION_OPTIONS = [5, 10, 15, 20, 25, 30, 35, 40, 45]
+
+function clampFocusMinutes(value: number) {
+  return Math.min(45, Math.max(5, Math.round(value)))
+}
+
 export function FocusMode() {
   const { session } = useAuth()
   const { attentionPreferences } = useReadingTheme()
@@ -11,6 +17,9 @@ export function FocusMode() {
   const { timer, remainingSeconds, error, start, pause, resume, finish, startBreak, logEvent } =
     useFocusTimer(session?.user.id, session?.access_token)
   const [taskLabel, setTaskLabel] = useState(() => searchParams.get('task') ?? '')
+  const [durationMinutes, setDurationMinutes] = useState(() =>
+    clampFocusMinutes(attentionPreferences.focus_session_minutes)
+  )
   const [welcomeBack, setWelcomeBack] = useState(false)
   const [notice, setNotice] = useState('')
   const [showBreak, setShowBreak] = useState(false)
@@ -20,6 +29,16 @@ export function FocusMode() {
   useEffect(() => {
     if (timer.mode === 'idle') setTaskLabel(searchParams.get('task') ?? '')
   }, [searchParams, timer.mode])
+
+  useEffect(() => {
+    if (timer.mode === 'idle') {
+      setDurationMinutes(clampFocusMinutes(attentionPreferences.focus_session_minutes))
+    }
+  }, [attentionPreferences.focus_session_minutes, timer.mode])
+
+  const durationOptions = Array.from(
+    new Set([...FOCUS_DURATION_OPTIONS, durationMinutes])
+  ).sort((a, b) => a - b)
 
   useEffect(() => {
     function onVisibilityChange() {
@@ -81,8 +100,20 @@ export function FocusMode() {
           <p className="mt-2 text-text/70">A small start is enough. You can pause or leave whenever you want.</p>
           <label className="mt-6 block text-sm font-semibold" htmlFor="focus-task">My task</label>
           <input id="focus-task" value={taskLabel} onChange={event => setTaskLabel(event.target.value)} placeholder="Read question 1" className="mt-2 min-h-12 w-full rounded-md border border-text/25 bg-background px-4 py-3" />
-          <button type="button" onClick={() => { setNotice(''); void start(taskLabel.trim() || 'One small task', attentionPreferences.focus_session_minutes) }} className="mt-5 min-h-12 w-full rounded-md bg-primary px-5 py-3 font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2">
-            Start {attentionPreferences.focus_session_minutes}-minute focus session
+          <label className="mt-5 block text-sm font-semibold" htmlFor="focus-duration">Session length</label>
+          <select
+            id="focus-duration"
+            value={durationMinutes}
+            onChange={event => setDurationMinutes(clampFocusMinutes(Number(event.target.value)))}
+            className="mt-2 min-h-12 w-full rounded-md border border-text/25 bg-background px-3 py-3"
+          >
+            {durationOptions.map(option => (
+              <option key={option} value={option}>{option} minutes</option>
+            ))}
+          </select>
+          <p className="mt-1.5 text-xs text-text/60">Choose between 5 and 45 minutes.</p>
+          <button type="button" onClick={() => { setNotice(''); void start(taskLabel.trim() || 'One small task', durationMinutes) }} className="mt-5 min-h-12 w-full rounded-md bg-primary px-5 py-3 font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2">
+            Start {durationMinutes}-minute focus session
           </button>
         </section>
       ) : timer.mode === 'focus' ? (

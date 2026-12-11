@@ -11,7 +11,6 @@ import {
 } from '@/context/ReadingThemeContext'
 import { ReadingProfileEditor } from '@/components/ReadingProfileEditor'
 import { AttentionProfileEditor } from '@/components/AttentionProfileEditor'
-import { AdhdWelcome } from '@/components/adhd/AdhdWelcome'
 import type {
   OnboardingSubmitData,
   AccessibilityNeedType,
@@ -34,7 +33,7 @@ const NEED_OPTIONS: {
   { value: 'dyslexia', icon: '📖', label: 'Dyslexia', description: 'Easier-to-read font and spacing', support: 'dyslexia font, 110% text, wider spacing' },
   { value: 'adhd', icon: '🎯', label: 'ADHD', description: 'Fewer distractions, short focused tasks', support: 'reduced motion' },
   { value: 'autism_spectrum', icon: '🧩', label: 'Autism spectrum', description: 'Calm, predictable interface', support: 'reduced motion' },
-  { value: 'visual_impairment', icon: '👁️', label: 'Visual impairment', description: 'Large text, high contrast, read-aloud', support: '130% text, high contrast, read-aloud' },
+  { value: 'visual_impairment', icon: '👁️', label: 'Visual impairment', description: 'Large text, high contrast, read-aloud', support: '120% text, high contrast, read-aloud' },
   { value: 'hearing_impairment', icon: '🦻', label: 'Hearing impairment', description: 'Captions and visual cues', support: 'captions' },
   { value: 'learning_disability', icon: '🧠', label: 'Learning disability', description: 'Flexible support for different learning needs', support: 'personalized learning support' },
   { value: 'other_learning_disability', icon: '✨', label: 'Something else', description: 'Doesn’t fit neatly into one category', support: 'flexible, personalized support' },
@@ -120,6 +119,8 @@ export function Onboarding() {
 
   const [readingPreferences, setReadingPreferences] = useState<ReadingPreferences>(DEFAULT_READING_PREFERENCES)
   const [attentionPreferences, setAttentionPreferences] = useState<AttentionPreferences>(DEFAULT_ATTENTION_PREFERENCES)
+  const [readingPreset, setReadingPreset] = useState<'easy' | 'maximum' | 'custom' | null>(null)
+  const [attentionPreset, setAttentionPreset] = useState<'light' | 'strong' | 'custom' | null>(null)
 
   // ── Step 1 data ──────────────────────────────────────────────────────────
   const [age, setAge] = useState('')
@@ -142,7 +143,6 @@ export function Onboarding() {
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [submitSuccess, setSubmitSuccess] = useState(false)
-  const [showAdhdWelcome, setShowAdhdWelcome] = useState(false)
   const [returnToReview, setReturnToReview] = useState(false)
 
   // ── Redirect if already completed (fetched from DB, not from profile) ────────
@@ -203,7 +203,6 @@ export function Onboarding() {
 
   useEffect(() => {
     if (!submitSuccess) return
-    if (primaryNeed === 'adhd') return
     const timer = setTimeout(() => {
       window.location.href = '/dashboard'
     }, 2000)
@@ -300,7 +299,6 @@ export function Onboarding() {
 
   function choosePrimaryNeed(need: AccessibilityNeedType) {
     setPrimaryNeed(need)
-    if (need === 'adhd') setShowAdhdWelcome(true)
   }
 
   function toggleNeed(need: AccessibilityNeedType) {
@@ -536,9 +534,7 @@ export function Onboarding() {
       : []),
   ]
 
-  return showAdhdWelcome ? (
-    <AdhdWelcome onGetStarted={() => setShowAdhdWelcome(false)} />
-  ) : (
+  return (
     <div className="onb-demo" data-theme={pageThemeValue}>
       <style>{ONBOARDING_STYLES}</style>
 
@@ -617,7 +613,7 @@ export function Onboarding() {
                     You’re all set{firstName ? `, ${firstName}` : ''}!
                   </h2>
                   <p className="onb-sub">
-                    Your learning space is ready. {primaryNeed === 'adhd' ? '' : 'Heading to your dashboard now…'}
+                    Your learning space is ready. Heading to your dashboard now…
                   </p>
                   <button
                     type="button"
@@ -877,8 +873,13 @@ export function Onboarding() {
                     <div className="onb-editor">
                       <ReadingProfileEditor
                         preferences={readingPreferences}
-                        onChange={setReadingPreferences}
+                        activePreset={readingPreset}
+                        onChange={preferences => {
+                          setReadingPreset('custom')
+                          setReadingPreferences(preferences)
+                        }}
                         onPreset={preset => {
+                          setReadingPreset(preset)
                           if (preset === 'easy') setReadingPreferences({ ...DEFAULT_READING_PREFERENCES, severity: 'mild', text_scale: 110, line_height: 1.6, background_tint: 'white', density: 'full' })
                           if (preset === 'maximum') setReadingPreferences({ ...DEFAULT_READING_PREFERENCES, severity: 'severe', text_scale: 150, letter_spacing: 0.08, word_spacing: 0.2, line_height: 1.9, paragraph_spacing: 1.5, max_line_chars: 55, reading_aid: 'ruler', density: 'chunked' })
                         }}
@@ -890,8 +891,13 @@ export function Onboarding() {
                     <div className="onb-editor">
                       <AttentionProfileEditor
                         preferences={attentionPreferences}
-                        onChange={setAttentionPreferences}
+                        activePreset={attentionPreset}
+                        onChange={preferences => {
+                          setAttentionPreset('custom')
+                          setAttentionPreferences(preferences)
+                        }}
                         onPreset={preset => {
+                          setAttentionPreset(preset)
                           if (preset === 'light') setAttentionPreferences({
                             ...DEFAULT_ATTENTION_PREFERENCES,
                             focus_session_minutes: 20,
@@ -1119,10 +1125,10 @@ select.onb-input{appearance:none;cursor:pointer;padding-right:38px}
 .onb-pace-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
 .onb-pace-opt{display:flex;min-height:104px;flex-direction:column;align-items:flex-start;justify-content:center;gap:7px;padding:16px;text-align:left;font:inherit;color:var(--text);background:var(--input);border:1px solid var(--line);border-radius:1rem;cursor:pointer;transition:border-color .25s,background .25s,box-shadow .25s}
 .onb-pace-opt:hover{border-color:var(--p)}
-.onb-pace-opt[aria-pressed="true"]{border-color:transparent;background:linear-gradient(135deg,var(--p),var(--p2));color:#fff;box-shadow:0 10px 20px rgba(40,117,251,.28)}
+.onb-pace-opt[aria-checked="true"]{border-color:transparent;background:linear-gradient(135deg,var(--p),var(--p2));color:#fff;box-shadow:0 10px 20px rgba(40,117,251,.28)}
 .onb-pace-opt b{font-size:.9rem}
 .onb-pace-opt small{font-size:.77rem;line-height:1.35;color:var(--muted)}
-.onb-pace-opt[aria-pressed="true"] small{color:rgba(255,255,255,.76)}
+.onb-pace-opt[aria-checked="true"] small{color:rgba(255,255,255,.76)}
 @media(max-width:700px){.onb-pace-grid{grid-template-columns:1fr}.onb-pace-opt{min-height:84px}}
 .onb-chips{display:flex;flex-wrap:wrap;gap:10px}
 .onb-chip{font:inherit;font-size:.92rem;font-weight:800;padding:12px 18px;border-radius:1.1rem;border:2px solid var(--line);background:var(--input);color:var(--text);cursor:pointer;transition:all .25s}
@@ -1198,6 +1204,7 @@ select.onb-input{appearance:none;cursor:pointer;padding-right:38px}
 .onb-editor [class*="dark:text-"]{color:var(--deep)!important}
 .onb-editor button[class*="rounded-xl"]{min-height:auto!important;padding:10px 16px;border:2px solid var(--line)!important;border-radius:99px!important;background:var(--input)!important;color:var(--text)!important;font-weight:800}
 .onb-editor button[class*="rounded-xl"]:hover{border-color:var(--p)!important;background:var(--input)!important;color:var(--p)!important}
+.onb-editor button[class*="rounded-xl"][aria-pressed="true"]{border-color:transparent!important;background:linear-gradient(135deg,var(--p),var(--p2))!important;color:#fff!important;box-shadow:0 10px 20px rgba(40,117,251,.3)!important}
 .onb-editor .reading-font-card{min-height:68px!important;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px 20px!important;border:2px solid var(--line)!important;border-radius:18px!important;background:var(--input)!important;color:var(--text)!important;font-weight:800!important;box-shadow:none!important;transform:none}
 .onb-editor .reading-font-card:hover{border-color:var(--p)!important;transform:translateY(-2px)}
 .onb-editor .reading-font-card[aria-pressed="true"]{border-color:var(--p)!important;background:linear-gradient(135deg,rgba(40,117,251,.22),rgba(40,184,255,.14))!important;box-shadow:0 0 0 4px rgba(40,117,251,.18),0 12px 26px rgba(40,117,251,.22)!important}

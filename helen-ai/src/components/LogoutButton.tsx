@@ -1,8 +1,26 @@
 import { useState } from 'react'
 import { LogoutConfirmation } from '@/components/LogoutConfirmation'
 
+<<<<<<< HEAD
 export function LogoutButton({ compact = false }: { compact?: boolean }) {
   const [confirmationOpen, setConfirmationOpen] = useState(false)
+=======
+export function LogoutButton({
+  compact = false,
+  className = '',
+}: {
+  compact?: boolean
+  className?: string
+}) {
+  const { logout } = useAuth()
+  const [error, setError] = useState('')
+
+  async function handleLogout() {
+    setError('')
+    const result = await logout()
+    if (result.error) setError('Could not log out. Please try again.')
+  }
+>>>>>>> dbd9021e26f276e6789aa3cafcfafd2617b2d79f
 
   return (
     <div className={compact ? 'min-w-0' : 'w-full'}>
@@ -10,8 +28,8 @@ export function LogoutButton({ compact = false }: { compact?: boolean }) {
         type="button"
         onClick={() => setConfirmationOpen(true)}
         className={compact
-          ? 'flex min-h-12 w-full flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 text-text/70 transition-colors hover:bg-red-700/10 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50'
-          : 'flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-text/75 transition-colors hover:bg-red-700/10 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50'}
+          ? `flex min-h-12 w-full flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 text-text/70 transition-colors hover:bg-red-700/10 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${className}`
+          : `flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-text/75 transition-colors hover:bg-red-700/10 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${className}`}
       >
         <LogoutIcon className={compact ? 'h-5 w-5' : 'h-5 w-5 shrink-0'} />
         <span className={compact ? 'text-[10px] font-medium' : ''}>Log out</span>

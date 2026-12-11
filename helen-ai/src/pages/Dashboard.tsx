@@ -174,18 +174,32 @@ function ContinueSection() {
       <h2 className="font-heading text-xl font-semibold text-text mb-4">
         Continue where you left off
       </h2>
-      <div className="rounded-2xl border border-black/10 bg-surface p-8 text-center dark:border-white/10">
-        <p className="text-text/60 mb-2">Nothing here yet — start with your AI Assistant</p>
-        <a
-          href="/ai-assistant"
-          className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:text-primary/80"
+      <Link
+        to="/ai-assistant"
+        className="group flex items-center gap-4 rounded-2xl border border-primary/30 bg-surface p-5 transition-colors hover:border-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:p-6"
+      >
+        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-2xl" aria-hidden="true">
+          🤖
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-base font-semibold text-text">Start your first session</span>
+          <span className="mt-0.5 block text-sm text-text/60">
+            Nothing here yet — begin with your AI Assistant.
+          </span>
+        </span>
+        <svg
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          aria-hidden="true"
+          className="h-5 w-5 shrink-0 text-primary transition-transform group-hover:translate-x-0.5"
         >
-          Start your first session
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M5 12h14M12 5l7 7-7 7"/>
-          </svg>
-        </a>
-      </div>
+          <path d="M5 12h14M12 5l7 7-7 7"/>
+        </svg>
+      </Link>
     </section>
   )
 }
@@ -380,7 +394,10 @@ export function Dashboard() {
           <div className="mt-8">
             {profile?.role === 'parent' ? <ParentAttentionView /> : profile?.role === 'admin' ? <AdminAttentionMetrics /> : null}
           </div>
+<<<<<<< HEAD
           <div className="mt-10 max-w-xs"><LogoutButton /></div>
+=======
+>>>>>>> dbd9021e26f276e6789aa3cafcfafd2617b2d79f
       </main>
     )
   }
@@ -422,8 +439,11 @@ export function Dashboard() {
             <ContinueSection />
           </section>
         )}
+<<<<<<< HEAD
 
         <div className="mt-10 max-w-xs"><LogoutButton /></div>
+=======
+>>>>>>> dbd9021e26f276e6789aa3cafcfafd2617b2d79f
     </main>
   )
 }

@@ -4,7 +4,6 @@ import { Timer } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { useTheme } from '@/context/ThemeContext'
 import { attentionRequest } from '@/services/attentionApi'
-import { ThemeToggle } from '@/components/ThemeToggle'
 import { DateStrip } from './DateStrip'
 import { TaskCard, type FocusTask } from './TaskCard'
 import { AdhdDecorations } from './AdhdDecorations'
@@ -131,9 +130,8 @@ export function AdhdHome({ firstName }: { firstName: string }) {
               </p>
             </div>
 
-            {/* Profile Avatar & Theme Toggle matching UI */}
+            {/* Profile avatar */}
             <div className="flex items-center gap-2.5 shrink-0">
-              <ThemeToggle />
               <div
                 className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-full border-2 border-white/60 bg-gradient-to-tr from-blue-600 to-indigo-500 shadow-md ring-2 ring-primary/40 dark:border-white/20"
                 title={displayName}

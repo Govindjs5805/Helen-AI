@@ -2,7 +2,13 @@ import { useState } from 'react'
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion'
 import { useTheme } from '../context/ThemeContext'
 
-export function ThemeToggle({ className = '' }: { className?: string }) {
+export function ThemeToggle({
+  className = '',
+  size = 'default',
+}: {
+  className?: string
+  size?: 'default' | 'sm'
+}) {
   const { theme, toggleTheme, hideThemeToggle } = useTheme()
   const [isAnimating, setIsAnimating] = useState(false)
   const prefersReducedMotion = useReducedMotion()
@@ -16,6 +22,10 @@ export function ThemeToggle({ className = '' }: { className?: string }) {
   }
 
   const isDark = theme === 'dark'
+  const sizeClasses =
+    size === 'sm'
+      ? 'h-9 w-9 rounded-xl'
+      : 'h-11 w-11 rounded-2xl'
 
   return (
     <span
@@ -26,7 +36,7 @@ export function ThemeToggle({ className = '' }: { className?: string }) {
         type="button"
         onClick={handleClick}
         disabled={isAnimating || hideThemeToggle}
-        className={`relative inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-700 shadow-sm transition-all hover:bg-slate-50 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:border-white/10 dark:bg-[#0E1A3C] dark:text-white dark:hover:bg-[#142350] disabled:cursor-not-allowed disabled:opacity-100 ${className}`}
+        className={`relative inline-flex ${sizeClasses} items-center justify-center border border-slate-200 bg-white text-slate-700 shadow-sm transition-all hover:bg-slate-50 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:border-white/10 dark:bg-[#0E1A3C] dark:text-white dark:hover:bg-[#142350] disabled:cursor-not-allowed disabled:opacity-100 ${className}`}
         aria-label={hideThemeToggle
           ? 'Optimized for visual accessibility'
           : isDark ? 'Switch to light mode' : 'Switch to dark mode'}

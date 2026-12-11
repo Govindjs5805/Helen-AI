@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
 import { LogoutButton } from '@/components/LogoutButton'
-import { ThemeToggle } from '@/components/ThemeToggle'
 import { BookOpen, Timer } from 'lucide-react'
 
 const NAV_ITEMS = {
@@ -158,82 +157,55 @@ export function MobileBottomNav({ maxVisible = 4 }: { maxVisible?: number }) {
 
   return (
     <nav
-      className="fixed bottom-0 left-0 right-0 z-40 md:hidden"
+      className="mobile-bottom-nav fixed bottom-0 left-0 right-0 z-40 md:hidden"
       aria-label="Mobile navigation"
     >
-      {/* Liquid Wavy Scalloped Top Edge matching design */}
-      <div className="relative mx-auto max-w-lg">
-        {/* Floating Bubble Droplets in Light Mode */}
-        <div className="pointer-events-none absolute -top-3.5 left-0 right-0 flex justify-around px-8 text-blue-400/50 dark:hidden">
-          <span className="h-1.5 w-1.5 -translate-y-1 rounded-full bg-current" />
-          <span className="h-2 w-2 translate-y-0.5 rounded-full bg-current" />
-          <span className="h-1 w-1 -translate-y-2 rounded-full bg-current" />
-          <span className="h-2.5 w-2.5 -translate-y-0.5 rounded-full bg-current" />
-          <span className="h-1.5 w-1.5 -translate-y-1.5 rounded-full bg-current" />
-        </div>
-
-        {/* Wavy SVG Border */}
-        <svg
-          viewBox="0 0 500 24"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          className="pointer-events-none absolute -top-5 left-0 right-0 h-6 w-full text-white drop-shadow-[0_-3px_6px_rgba(0,0,0,0.03)] dark:text-[#0A1435] dark:drop-shadow-[0_-4px_10px_rgba(0,0,0,0.4)]"
-          preserveAspectRatio="none"
-        >
-          <path
-            d="M 0,16 C 25,6 35,6 50,16 C 65,26 85,26 100,16 C 115,6 135,6 150,16 C 165,26 185,26 200,16 C 215,6 235,6 250,16 C 265,26 285,26 300,16 C 315,6 335,6 350,16 C 365,26 385,26 400,16 C 415,6 435,6 450,16 C 465,26 485,26 500,16 L 500,24 L 0,24 Z"
-            fill="currentColor"
-          />
-        </svg>
-
-        {/* Navigation Content Bar */}
-        <div className="flex items-center justify-between gap-1 bg-white px-3 pt-1.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-[0_-6px_25px_rgba(0,0,0,0.08)] dark:bg-[#0A1435] dark:shadow-[0_-8px_30px_rgba(0,0,0,0.5)]">
+      <div className="mx-auto max-w-lg border-t border-slate-200/70 bg-white px-2 pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_25px_rgba(0,0,0,0.08)] dark:border-white/10 dark:bg-[#0A1435] dark:shadow-[0_-8px_30px_rgba(0,0,0,0.5)]">
+        <div className="flex h-14 items-center justify-around gap-1">
           {visible.map(item => {
             const isActive = activeHref === item.href
             return (
               <Link
                 key={item.href}
                 to={item.href}
-                className={`flex min-h-[3.5rem] flex-1 flex-col items-center justify-center gap-1 rounded-2xl px-1 py-1 transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                className={`mobile-nav-item flex h-11 flex-1 items-center justify-center rounded-xl transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                   isActive
                     ? 'text-[#2563EB] font-bold dark:text-blue-300'
                     : 'text-slate-400 hover:text-slate-700 dark:text-[#7A8BB5] dark:hover:text-white'
                 }`}
                 aria-label={item.label}
                 aria-current={isActive ? 'page' : undefined}
+                title={item.label}
               >
-                <div className={`flex h-9 w-9 items-center justify-center rounded-xl transition-all ${
+                <span className={`flex h-9 w-9 items-center justify-center rounded-xl transition-all ${
                   isActive
                     ? 'bg-blue-50 dark:bg-blue-400/15 dark:shadow-[0_0_12px_rgba(59,130,246,0.3)]'
                     : ''
                 }`}>
                   <item.icon className="h-5 w-5" aria-hidden="true" />
-                </div>
-                <span className="text-center text-[11px] font-semibold leading-tight">
-                  {item.label}
                 </span>
               </Link>
             )
           })}
 
           {overflow.length > 0 && (
-            <div className="relative flex-1">
+            <div className="relative flex flex-1 items-center justify-center">
               <button
                 type="button"
                 onClick={() => setMoreOpen(open => !open)}
-                className={`flex min-h-[3.5rem] w-full flex-col items-center justify-center gap-1 rounded-2xl px-1 py-1 text-slate-400 transition-colors hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:text-[#7A8BB5] dark:hover:text-white`}
+                className={`mobile-nav-item flex h-11 w-full items-center justify-center rounded-xl text-slate-400 transition-colors hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:text-[#7A8BB5] dark:hover:text-white`}
                 aria-label="More navigation items"
                 aria-haspopup="true"
                 aria-expanded={moreOpen}
+                title="More"
               >
-                <div className="flex h-9 w-9 items-center justify-center">
+                <span className="flex h-9 w-9 items-center justify-center">
                   <OverflowIcon className="h-5 w-5" />
-                </div>
-                <span className="text-[11px] font-semibold">More</span>
+                </span>
               </button>
 
               {moreOpen && (
-                <div className="absolute bottom-full right-0 z-50 mb-4 max-h-[70dvh] w-64 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-3 shadow-xl dark:border-white/10 dark:bg-[#0E1A3C]">
+                <div className="absolute bottom-full right-0 z-50 mb-2 max-h-[70dvh] w-64 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-3 shadow-xl dark:border-white/10 dark:bg-[#0E1A3C]">
                   {role === 'teacher' && (
                     <div className="mb-2 flex items-center gap-3 rounded-xl bg-blue-50 p-3 dark:bg-blue-500/10">
                       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-600 text-sm font-bold text-white">
@@ -268,10 +240,6 @@ export function MobileBottomNav({ maxVisible = 4 }: { maxVisible?: number }) {
                       </Link>
                     )
                   })}
-                  <div className="mt-2 flex items-center justify-between border-t border-slate-100 px-2 pt-2 dark:border-white/10">
-                    <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">Theme</span>
-                    <ThemeToggle />
-                  </div>
                   <div className="mt-2 border-t border-slate-100 pt-2 dark:border-white/10">
                     <LogoutButton />
                   </div>

@@ -10,13 +10,17 @@ import {
 
 export function ReadingSettings() {
   const {
-    preferences, savePreferences, setPreferences, error, dyslexiaEnabled,
+    preferences, savePreferences, setPreferences, error,
     attentionPreferences, setAttentionPreferences, saveAttentionPreferences, adhdEnabled,
+    readingProfileEnabled,
   } = useReadingTheme()
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
+  const [readingPreset, setReadingPreset] = useState<'easy' | 'maximum' | 'custom' | null>(null)
+  const [attentionPreset, setAttentionPreset] = useState<'light' | 'strong' | 'custom' | null>(null)
 
   function preset(name: 'easy' | 'maximum' | 'custom') {
+    setReadingPreset(name)
     if (name === 'easy') setPreferences({ ...DEFAULT_READING_PREFERENCES, severity: 'mild', text_scale: 110, letter_spacing: 0.02, line_height: 1.6, background_tint: 'white', density: 'full' })
     if (name === 'maximum') setPreferences({ ...DEFAULT_READING_PREFERENCES, severity: 'severe', text_scale: 150, letter_spacing: 0.08, word_spacing: 0.2, line_height: 1.9, paragraph_spacing: 1.5, max_line_chars: 55, reading_aid: 'ruler', density: 'chunked' })
     if (name === 'custom') setMessage('Adjust any control to make this profile your own.')
@@ -41,21 +45,32 @@ export function ReadingSettings() {
         <p className="text-sm font-semibold text-primary">ACCESSIBILITY SETTINGS</p>
         <h1 className="mt-1 font-heading text-3xl font-bold">Reading profile</h1>
         <p className="mt-2 text-sm text-text/70">
-          {dyslexiaEnabled || adhdEnabled ? 'Your choices apply across Helen AI.' : 'These preferences are saved for your account and take effect when the related support is enabled.'}
+          {readingProfileEnabled || adhdEnabled ? 'Your choices apply across Helen AI.' : 'These preferences are saved for your account and take effect when the related support is enabled.'}
         </p>
       </header>
       {error && <p role="alert" className="rounded-md border border-text/20 bg-surface p-3 text-sm">{error}</p>}
       <section className="space-y-6 rounded-xl border border-text/15 bg-surface p-5 sm:p-7">
         <h2 className="font-heading text-xl font-bold">Reading profile</h2>
-        <ReadingProfileEditor preferences={preferences} onChange={setPreferences} onPreset={preset} />
+        <ReadingProfileEditor
+          preferences={preferences}
+          activePreset={readingPreset}
+          onChange={preferences => { setReadingPreset('custom'); setPreferences(preferences) }}
+          onPreset={preset}
+        />
       </section>
       <section className="space-y-6 rounded-xl border border-text/15 bg-surface p-5 sm:p-7">
         <h2 className="font-heading text-xl font-bold">Attention profile</h2>
-        <AttentionProfileEditor preferences={attentionPreferences} onChange={setAttentionPreferences} onPreset={name => {
-          if (name === 'light') setAttentionPreferences({ ...DEFAULT_ATTENTION_PREFERENCES, focus_session_minutes: 20, gamification: 'light' })
-          if (name === 'strong') setAttentionPreferences({ ...DEFAULT_ATTENTION_PREFERENCES, focus_session_minutes: 10, distraction_level: 'high', quiet_ui: true })
-          if (name === 'custom') setMessage('Adjust any control to make this profile your own.')
-        }} />
+        <AttentionProfileEditor
+          preferences={attentionPreferences}
+          activePreset={attentionPreset}
+          onChange={preferences => { setAttentionPreset('custom'); setAttentionPreferences(preferences) }}
+          onPreset={name => {
+            setAttentionPreset(name)
+            if (name === 'light') setAttentionPreferences({ ...DEFAULT_ATTENTION_PREFERENCES, focus_session_minutes: 20, gamification: 'light' })
+            if (name === 'strong') setAttentionPreferences({ ...DEFAULT_ATTENTION_PREFERENCES, focus_session_minutes: 10, distraction_level: 'high', quiet_ui: true })
+            if (name === 'custom') setMessage('Adjust any control to make this profile your own.')
+          }}
+        />
       </section>
       {adhdEnabled && <AttentionSharingSettings />}
       <div className="flex flex-wrap items-center gap-3">

@@ -118,24 +118,24 @@ export const THEME_PRESETS: Record<ThemePresetName, ThemePreset> = {
   },
   visual_impairment: {
     colors: {
-      background: "#000000",
-      surface: "#1A1A1A",
-      text: "#FFD500",
-      primary: "#FFD500",
-      accent: "#FFD500",
+      background: "#F7F5EF",
+      surface: "#FFFFFF",
+      text: "#16181C",
+      primary: "#E3B341",
+      accent: "#D9A62E",
     },
     darkColors: {
-      background: "#000000",
-      surface: "#1A1A1A",
-      text: "#FFD500",
-      primary: "#FFD500",
-      accent: "#FFD500",
+      background: "#12151A",
+      surface: "#1B1F26",
+      text: "#F1F0EB",
+      primary: "#F0C24B",
+      accent: "#F0C24B",
     },
     font: {
-      family: DEFAULT_FONT,
-      sizeMultiplier: 1.3,
-      letterSpacing: "0em",
-      lineHeight: "1.5",
+      family: "'Atkinson Hyperlegible', Verdana, sans-serif",
+      sizeMultiplier: 1.2,
+      letterSpacing: "0.01em",
+      lineHeight: "1.65",
     },
     layout: layoutFlags({ largeTouchTargets: true, forcesOwnContrast: true }),
   },
@@ -189,13 +189,11 @@ export function getThemeTokens(
   lightDark: "light" | "dark",
 ): ThemeTokens {
   const preset = presetName ? THEME_PRESETS[presetName] : null;
-  const colors = preset?.layout.forcesOwnContrast
-    ? preset.colors
-    : preset
-      ? lightDark === "dark"
-        ? preset.darkColors
-        : preset.colors
-      : BASE_TOKENS[lightDark];
+  const colors = preset
+    ? lightDark === "dark"
+      ? preset.darkColors
+      : preset.colors
+    : BASE_TOKENS[lightDark];
 
   return {
     colors,
@@ -213,6 +211,8 @@ export function getThemeSlug(presetName: ThemePresetName | null): string {
   return presetName ?? "default";
 }
 
-export function shouldHideThemeToggle(tokens: ThemeTokens): boolean {
-  return tokens.layout.forcesOwnContrast;
+export function shouldHideThemeToggle(_tokens: ThemeTokens): boolean {
+  // Every profile can switch between light and dark; the visual preset
+  // provides a dedicated high-contrast palette for each mode.
+  return false;
 }

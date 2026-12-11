@@ -6,11 +6,14 @@ import { useTextToSpeech } from '@/hooks/useTextToSpeech'
 import { useReadingTheme } from '@/context/ReadingThemeContext'
 import { apiBaseUrl, apiFetch } from '@/services/api'
 import { AdhdDecorations } from '@/components/adhd/AdhdDecorations'
+<<<<<<< HEAD
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { reportConnectionResult, useOnlineStatus } from '@/hooks/useOnlineStatus'
 import { documentsRepo } from '@/db/repositories/documentsRepo'
 import type { LocalDocument } from '@/db/localDb'
 import { useLiveQuery } from 'dexie-react-hooks'
+=======
+>>>>>>> dbd9021e26f276e6789aa3cafcfafd2617b2d79f
 
 type DocumentStatus = 'processing' | 'done' | 'failed'
 type SourceType = 'pdf' | 'image' | 'text'
@@ -846,9 +849,6 @@ export function DocumentSimplifier({ preview = false, initialOutputType = 'simpl
                   </span>
                 </div>
               ) : null}
-            </div>
-            <div className="shrink-0 pl-3">
-              <ThemeToggle />
             </div>
           </div>
           {!isAdhd && (

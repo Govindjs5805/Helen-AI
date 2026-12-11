@@ -7,6 +7,10 @@ import { useReadingTheme } from '@/context/ReadingThemeContext'
 import { apiBaseUrl, apiFetch } from '@/services/api'
 import { AdhdDecorations } from '@/components/adhd/AdhdDecorations'
 import { ThemeToggle } from '@/components/ThemeToggle'
+import { reportConnectionResult, useOnlineStatus } from '@/hooks/useOnlineStatus'
+import { documentsRepo } from '@/db/repositories/documentsRepo'
+import type { LocalDocument } from '@/db/localDb'
+import { useLiveQuery } from 'dexie-react-hooks'
 
 type DocumentStatus = 'processing' | 'done' | 'failed'
 type SourceType = 'pdf' | 'image' | 'text'
@@ -57,12 +61,14 @@ async function request<T>(path: string, token: string, init?: RequestInit): Prom
       headers: { ...init?.headers, Authorization: `Bearer ${token}` },
     })
   } catch (caught) {
+    reportConnectionResult(false, caught instanceof Error ? caught.message : 'Document service is unavailable.')
     throw new DocumentApiError(
       caught instanceof Error
         ? caught.message
         : `Cannot reach the document service at ${apiBaseUrl}. Start the backend and check its configuration.`
     )
   }
+  reportConnectionResult(true)
 
   const payload = await response.json().catch(() => ({})) as ApiErrorBody
   if (!response.ok) {
@@ -181,7 +187,8 @@ export function DocumentSimplifier({ preview = false, initialOutputType = 'simpl
   embedded?: boolean
 }) {
   const navigate = useNavigate()
-  const { session } = useAuth()
+  const { session, profile } = useAuth()
+  const { online } = useOnlineStatus()
   const { activeDisabilityPreset } = useTheme()
   const {
     preferences, savePreferences, setPreferences, dyslexiaEnabled, adhdEnabled, attentionPreferences,
@@ -196,6 +203,11 @@ export function DocumentSimplifier({ preview = false, initialOutputType = 'simpl
     ? `helen-ai:last-document:${session.user.id}`
     : null
 
+  const liveDocuments = useLiveQuery(
+    () => documentsRepo.list(session?.user.id ?? '__none__'),
+    [profile?.student_id],
+    []
+  )
   const [history, setHistory] = useState<DocumentRecord[]>(() => preview ? [previewDocument(preset)] : [])
   const [currentDocument, setCurrentDocument] = useState<DocumentRecord | null>(() => preview ? previewDocument(preset) : null)
   const [historyLoading, setHistoryLoading] = useState(!preview)
@@ -260,6 +272,10 @@ export function DocumentSimplifier({ preview = false, initialOutputType = 'simpl
     setHistory([sample])
   }, [preview, preset])
 
+  useEffect(() => {
+    if (!preview && liveDocuments) setHistory(liveDocuments as DocumentRecord[])
+  }, [liveDocuments, preview])
+
   async function loadHistory(
     selectedId?: string,
     restore = false
@@ -270,17 +286,40 @@ export function DocumentSimplifier({ preview = false, initialOutputType = 'simpl
     }
     setHistoryLoading(true)
     setHistoryError('')
+    if (!online) {
+      const local = await documentsRepo.list(session?.user.id ?? '__none__')
+      const documents = local as DocumentRecord[]
+      setHistory(documents)
+      setHistoryLoading(false)
+      return {
+        documents,
+        selected_document: documents.find(document => document.id === selectedId) ?? documents[0] ?? null,
+      }
+    }
     try {
       const query = new URLSearchParams()
       if (selectedId) query.set('selected_id', selectedId)
       if (restore) query.set('restore', 'true')
       const suffix = query.size ? `?${query.toString()}` : ''
       const result = await request<DocumentHistoryResponse>(`/documents${suffix}`, session.access_token)
-      setHistory(result.documents)
-      return result
+      const rows = result.documents.map(document => ({
+        ...document,
+        student_id: profile?.student_id ?? '',
+        updated_at: new Date().toISOString(),
+        deleted_at: null,
+      })) as LocalDocument[]
+      await documentsRepo.saveRemote(session?.user.id ?? '__none__', rows)
+      const documents = await documentsRepo.list(session?.user.id ?? '__none__')
+      setHistory(documents as DocumentRecord[])
+      return {
+        documents: documents as DocumentRecord[],
+        selected_document: documents.find(document => document.id === result.selected_document?.id) as DocumentRecord | undefined ?? null,
+      }
     } catch (caught) {
-      setHistoryError(caught instanceof Error ? caught.message : 'Document history could not be loaded.')
-      return { documents: [], selected_document: null }
+      const documents = await documentsRepo.list(session?.user.id ?? '__none__')
+      setHistory(documents as DocumentRecord[])
+      setHistoryError(documents.length ? '' : caught instanceof Error ? caught.message : 'Document history could not be loaded.')
+      return { documents: documents as DocumentRecord[], selected_document: documents.find(document => document.id === selectedId) ?? null }
     } finally {
       setHistoryLoading(false)
     }
@@ -315,7 +354,7 @@ export function DocumentSimplifier({ preview = false, initialOutputType = 'simpl
     return () => {
       cancelled = true
     }
-  }, [session?.user.id])
+  }, [session?.user.id, online])
 
   useEffect(() => {
     if (!lastDocumentKey || !currentDocument) return
@@ -352,8 +391,21 @@ export function DocumentSimplifier({ preview = false, initialOutputType = 'simpl
     setRetryDocumentId('')
     speech.stop()
     setReadAlong(false)
+    if (!online) {
+      const local = await documentsRepo.get(session?.user.id ?? '__none__', documentId)
+      if (local) setCurrentDocument(local as DocumentRecord)
+      else setError('This document is not available on this device while offline.')
+      setOpenSection(0)
+      return
+    }
     try {
       const document = await request<DocumentRecord>(`/documents/${documentId}`, session.access_token)
+      await documentsRepo.saveRemote(session?.user.id ?? '__none__', [{
+        ...document,
+        student_id: profile?.student_id ?? '',
+        updated_at: new Date().toISOString(),
+        deleted_at: null,
+      } as LocalDocument])
       setCurrentDocument(document)
       setOpenSection(0)
       if (document.status === 'failed') {
@@ -368,7 +420,7 @@ export function DocumentSimplifier({ preview = false, initialOutputType = 'simpl
   }
 
   async function watchDocument(documentId: string, pollToken: number) {
-    if (!session?.access_token) return
+    if (!session?.access_token || !online) return
     setBusy(true)
     setError('')
     setProgressMessage('Checking whether simplification is complete…')
@@ -413,7 +465,7 @@ export function DocumentSimplifier({ preview = false, initialOutputType = 'simpl
   }
 
   async function simplify(documentId: string) {
-    if (!session?.access_token) return
+    if (!session?.access_token || !online) return
     documentPollToken.current += 1
     setBusy(true)
     setError('')
@@ -454,6 +506,19 @@ export function DocumentSimplifier({ preview = false, initialOutputType = 'simpl
             },
           }
         : previous)
+      const saved = await documentsRepo.get(session?.user.id ?? '__none__', documentId)
+      if (saved) await documentsRepo.update(session?.user.id ?? '__none__', documentId, {
+        status: result.status,
+        simplified_text: result.simplified_text,
+        error_message: null,
+        simplification_metadata: {
+          original_flesch_kincaid_grade: result.original_flesch_kincaid_grade,
+          simplified_flesch_kincaid_grade: result.simplified_flesch_kincaid_grade,
+          reading_level: result.reading_level,
+          output_type: result.output_type,
+          low_confidence: result.low_confidence,
+        },
+      })
       setOpenSection(0)
       await loadHistory()
     } catch (caught) {
@@ -516,6 +581,30 @@ export function DocumentSimplifier({ preview = false, initialOutputType = 'simpl
       return
     }
 
+    if (!online) {
+      if (!pasteMode || !profile?.student_id) {
+        setError('Connect to the internet to upload a file. Pasted text can be saved on this device.')
+        return
+      }
+      const saved = await documentsRepo.create(session?.user.id ?? '__none__', {
+        student_id: profile.student_id,
+        title: title.trim() || 'Untitled document',
+        source_type: 'text',
+        status: 'processing',
+        original_text: pastedText.trim(),
+        simplified_text: null,
+        error_message: null,
+        created_at: new Date().toISOString(),
+      })
+      setCurrentDocument(saved as DocumentRecord)
+      setHistory(previous => [saved as DocumentRecord, ...previous.filter(item => item.id !== saved.id)])
+      setPastedText('')
+      setTitle('')
+      setError("You're offline. Your document is saved on this device and you can simplify it once you're back online.")
+      setOpenSection(0)
+      return
+    }
+
     documentPollToken.current += 1
     setBusy(true)
     setError('')
@@ -525,6 +614,18 @@ export function DocumentSimplifier({ preview = false, initialOutputType = 'simpl
     if (selectedFile && !pasteMode) body.set('file', selectedFile)
     if (pasteMode) body.set('text', pastedText)
     if (title.trim()) body.set('title', title.trim())
+    const submittedText = pasteMode ? pastedText.trim() : ''
+    const pendingDocument = profile?.student_id ? await documentsRepo.create(session?.user.id ?? '__none__', {
+      student_id: profile.student_id,
+      title: title.trim() || (selectedFile ? selectedFile.name.replace(/\.[^.]+$/, '') : 'Pasted text'),
+      source_type: pasteMode ? 'text' : selectedFile && /\.(png|jpe?g|webp|tiff?|bmp)$/i.test(selectedFile.name) ? 'image' : selectedFile?.name.toLowerCase().endsWith('.pdf') ? 'pdf' : 'text',
+      status: 'processing',
+      original_text: submittedText,
+      simplified_text: null,
+      error_message: null,
+      created_at: new Date().toISOString(),
+    }) : null
+    if (pendingDocument) body.set('document_id', pendingDocument.id)
 
     try {
       const uploaded = await request<{
@@ -534,10 +635,27 @@ export function DocumentSimplifier({ preview = false, initialOutputType = 'simpl
         status: 'processing'
         ocr_confidence?: number | null
       }>('/documents/upload', session.access_token, { method: 'POST', body })
+      const uploadedRecord = await request<DocumentRecord>(`/documents/${uploaded.id}`, session.access_token)
       const initial: DocumentRecord = {
         ...uploaded,
-        created_at: new Date().toISOString(),
+        ...uploadedRecord,
+        original_text: uploadedRecord.original_text ?? submittedText,
+        created_at: pendingDocument?.created_at ?? new Date().toISOString(),
         ocr_confidence: uploaded.ocr_confidence,
+      }
+      if (pendingDocument) {
+        await documentsRepo.update(session?.user.id ?? '__none__', pendingDocument.id, {
+          original_text: initial.original_text ?? submittedText,
+          status: uploaded.status,
+          ocr_confidence: uploaded.ocr_confidence,
+        })
+      } else {
+        await documentsRepo.saveRemote(session?.user.id ?? '__none__', [{
+          ...initial,
+          student_id: profile?.student_id ?? '',
+          updated_at: new Date().toISOString(),
+          deleted_at: null,
+        } as LocalDocument])
       }
       setCurrentDocument(initial)
       setHistory(previous => [initial, ...previous.filter(item => item.id !== initial.id)])
@@ -550,6 +668,7 @@ export function DocumentSimplifier({ preview = false, initialOutputType = 'simpl
       const apiError = caught instanceof DocumentApiError ? caught : undefined
       const message = caught instanceof Error ? caught.message : 'The upload could not be processed. Please retry.'
       setError(message)
+      if (pendingDocument) await documentsRepo.update(session?.user.id ?? '__none__', pendingDocument.id, { status: 'failed', error_message: message })
       if (apiError?.documentId) {
         try {
           const failedDocument = await request<DocumentRecord>(`/documents/${apiError.documentId}`, session.access_token)
@@ -751,6 +870,7 @@ export function DocumentSimplifier({ preview = false, initialOutputType = 'simpl
             )}
           </div>
           {preview && <p className="rounded-md border border-text/15 bg-background p-3 text-sm text-muted">Visual preview only. Upload controls are disabled.</p>}
+          {!preview && !online && <p role="status" aria-live="polite" className="rounded-md border border-text/20 bg-background p-3 text-sm text-text">You're offline. Your document is saved on this device and you can simplify it once you're back online.</p>}
 
           <form onSubmit={upload} className="space-y-4">
             <fieldset disabled={preview} className="space-y-4 disabled:opacity-75">
@@ -884,10 +1004,10 @@ export function DocumentSimplifier({ preview = false, initialOutputType = 'simpl
 
             <button
               type="submit"
-              disabled={busy}
+              disabled={busy || (!online && !(pasteMode && pastedText.trim()))}
               className="inline-flex min-h-12 w-full items-center justify-center rounded-md bg-primary px-5 py-3 font-semibold text-white hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-wait disabled:opacity-60 sm:w-auto"
             >
-              {busy ? 'Working…' : error && (selectedFile || (pasteMode && pastedText.trim())) ? 'Retry upload' : 'Simplify document'}
+              {busy ? 'Working…' : !online ? 'Save document offline' : error && (selectedFile || (pasteMode && pastedText.trim())) ? 'Retry upload' : 'Simplify document'}
             </button>
             </fieldset>
           </form>
@@ -974,6 +1094,11 @@ export function DocumentSimplifier({ preview = false, initialOutputType = 'simpl
               </div>
             )}
           </div>
+          {currentDocument.status === 'processing' && currentDocument.original_text?.trim() && (
+            <button type="button" disabled={!online || busy} onClick={() => void simplify(currentDocument.id)} className="inline-flex min-h-11 items-center rounded-md bg-primary px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60">
+              {online ? 'Simplify saved document' : 'Simplify when online'}
+            </button>
+          )}
 
           {currentDocument.status === 'processing' && (
             <p role="status" className="rounded-md border border-primary/30 bg-surface p-4 text-sm text-text">Your document is being prepared. This can take a few seconds.</p>

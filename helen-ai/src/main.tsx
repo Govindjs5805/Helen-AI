@@ -14,6 +14,10 @@ import '@fontsource/fredoka/400.css'
 import '@fontsource/fredoka/600.css'
 import '@fontsource/opendyslexic/400.css'
 import '@fontsource/opendyslexic/700.css'
+import '@fontsource/sora/400.css'
+import '@fontsource/sora/700.css'
+import '@fontsource/inter/400.css'
+import '@fontsource/inter/700.css'
 
 ReactDOM.createRoot(document.getElementById('app')!).render(
   <React.StrictMode>

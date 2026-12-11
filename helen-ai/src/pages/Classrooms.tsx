@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
 import { supabase } from '@/services/supabase'
+import { cacheRepo } from '@/db/repositories/cacheRepo'
+import { useOnlineStatus, reportConnectionResult } from '@/hooks/useOnlineStatus'
 
 interface Classroom {
   id: string
@@ -25,6 +27,7 @@ interface StudentLookup {
 
 export function Classrooms() {
   const { session } = useAuth()
+  const { online } = useOnlineStatus()
   const [classrooms, setClassrooms] = useState<Classroom[]>([])
   const [selectedClassroomId, setSelectedClassroomId] = useState('')
   const [roster, setRoster] = useState<RosterStudent[]>([])
@@ -41,6 +44,14 @@ export function Classrooms() {
   const [addingStudent, setAddingStudent] = useState(false)
   const [addError, setAddError] = useState('')
   const [addMessage, setAddMessage] = useState('')
+  const [lastSnapshotAt, setLastSnapshotAt] = useState('')
+  const [retryVersion, setRetryVersion] = useState(0)
+
+  useEffect(() => {
+    const retry = () => setRetryVersion(version => version + 1)
+    window.addEventListener('helen:retry-connection', retry)
+    return () => window.removeEventListener('helen:retry-connection', retry)
+  }, [])
 
   useEffect(() => {
     const teacherId = session?.user.id
@@ -50,26 +61,48 @@ export function Classrooms() {
     }
 
     let cancelled = false
-    supabase
-      .from('classrooms')
-      .select('id, name, subject, created_at')
-      .eq('teacher_id', teacherId)
-      .order('created_at', { ascending: false })
-      .then(({ data, error }) => {
-        if (cancelled) return
-        if (error) setLoadError('Classrooms could not be loaded. Refresh and try again.')
-        else {
-          const loadedClassrooms = (data ?? []) as Classroom[]
-          setClassrooms(loadedClassrooms)
-          setSelectedClassroomId(loadedClassrooms[0]?.id ?? '')
+    const snapshotKey = `teacher:${teacherId}:classes`
+    const loadClassrooms = async () => {
+      const cached = await cacheRepo.getSnapshot<Classroom[]>(teacherId, snapshotKey)
+      if (!online) {
+        if (cached) {
+          setClassrooms(cached.json)
+          setSelectedClassroomId(current => current || cached.json[0]?.id || '')
+          setLastSnapshotAt(cached.savedAt)
         }
         setLoadingClassrooms(false)
-      })
+        return
+      }
+      const { data, error } = await supabase
+        .from('classrooms')
+        .select('id, name, subject, created_at')
+        .eq('teacher_id', teacherId)
+        .order('created_at', { ascending: false })
+      if (cancelled) return
+      if (error) {
+        reportConnectionResult(false, error.message)
+        setLoadError('Classrooms could not be loaded. Refresh and try again.')
+        if (cached) {
+          setClassrooms(cached.json)
+          setSelectedClassroomId(current => current || cached.json[0]?.id || '')
+          setLastSnapshotAt(cached.savedAt)
+          setLoadError('')
+        }
+      } else {
+        reportConnectionResult(true)
+        const loadedClassrooms = (data ?? []) as Classroom[]
+        await cacheRepo.saveSnapshot(teacherId, snapshotKey, loadedClassrooms)
+        setClassrooms(loadedClassrooms)
+        setSelectedClassroomId(current => current || loadedClassrooms[0]?.id || '')
+      }
+      setLoadingClassrooms(false)
+    }
+    void loadClassrooms()
 
     return () => {
       cancelled = true
     }
-  }, [session?.user.id])
+  }, [session?.user.id, online, retryVersion])
 
   useEffect(() => {
     if (!selectedClassroomId) {
@@ -80,27 +113,46 @@ export function Classrooms() {
     let cancelled = false
     setLoadingRoster(true)
     setLoadError('')
-
-    supabase
-      .rpc('get_classroom_roster', { p_classroom_id: selectedClassroomId })
-      .then(({ data, error }) => {
-        if (cancelled) return
-        if (error) {
-          setLoadError('This classroom roster could not be loaded.')
-          setRoster([])
-        } else {
-          setRoster((data ?? []) as RosterStudent[])
+    const snapshotKey = `teacher:${session?.user.id}:roster:${selectedClassroomId}`
+    const loadRoster = async () => {
+      const cached = await cacheRepo.getSnapshot<RosterStudent[]>(session?.user.id ?? '', snapshotKey)
+      if (!online) {
+        if (cached) {
+          setRoster(cached.json)
+          setLastSnapshotAt(cached.savedAt)
         }
         setLoadingRoster(false)
-      })
+        return
+      }
+      const { data, error } = await supabase.rpc('get_classroom_roster', { p_classroom_id: selectedClassroomId })
+      if (cancelled) return
+      if (error) {
+        reportConnectionResult(false, error.message)
+        setLoadError('This classroom roster could not be loaded.')
+        if (cached) {
+          setRoster(cached.json)
+          setLastSnapshotAt(cached.savedAt)
+          setLoadError('')
+        } else setRoster([])
+      } else {
+        reportConnectionResult(true)
+        const loadedRoster = (data ?? []) as RosterStudent[]
+        const snapshot = await cacheRepo.saveSnapshot(session?.user.id ?? '', snapshotKey, loadedRoster)
+        setRoster(loadedRoster)
+        setLastSnapshotAt(snapshot.savedAt)
+      }
+      setLoadingRoster(false)
+    }
+    void loadRoster()
 
     return () => {
       cancelled = true
     }
-  }, [selectedClassroomId])
+  }, [selectedClassroomId, online, retryVersion])
 
   async function createClassroom(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!online) { setCreateError('Connect to the internet to create a classroom.'); return }
     if (!session?.user.id) return
     setCreatingClassroom(true)
     setCreateError('')
@@ -119,7 +171,9 @@ export function Classrooms() {
       setCreateError('Classroom could not be created. Check the details and try again.')
     } else {
       const created = data as Classroom
-      setClassrooms(current => [created, ...current])
+      const updated = [created, ...classrooms]
+      setClassrooms(updated)
+      await cacheRepo.saveSnapshot(session.user.id, `teacher:${session.user.id}:classes`, updated)
       setSelectedClassroomId(created.id)
       setClassroomName('')
       setSubject('')
@@ -129,6 +183,7 @@ export function Classrooms() {
 
   async function addStudent(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!online) { setAddError('Connect to the internet to add a student.'); return }
     if (!selectedClassroomId) return
     setAddingStudent(true)
     setAddError('')
@@ -162,6 +217,7 @@ export function Classrooms() {
         p_classroom_id: selectedClassroomId,
       })
       setRoster((data ?? []) as RosterStudent[])
+      await cacheRepo.saveSnapshot(session?.user.id ?? '', `teacher:${session?.user.id}:roster:${selectedClassroomId}`, data ?? [])
     }
     setAddingStudent(false)
   }
@@ -174,6 +230,8 @@ export function Classrooms() {
         <h1 className="font-heading text-3xl font-bold text-text">Classrooms</h1>
         <p className="mt-2 text-text/70">Create a class, then add students with their Student IDs.</p>
       </header>
+
+      {!online && <p role="status" aria-live="polite" className="rounded-md border border-text/20 bg-surface p-3 text-sm text-text">Offline. Showing data last synced at {lastSnapshotAt ? new Date(lastSnapshotAt).toLocaleString() : 'an unavailable time'}.</p>}
 
       <section className="grid gap-6 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
         <form
@@ -208,11 +266,12 @@ export function Classrooms() {
           {createError && <p role="alert" className="text-sm text-red-700">{createError}</p>}
           <button
             type="submit"
-            disabled={creatingClassroom}
+            disabled={creatingClassroom || !online}
             className="min-h-11 w-full rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-wait disabled:opacity-60"
           >
             {creatingClassroom ? 'Creating…' : 'Create classroom'}
           </button>
+          {!online && <p className="text-xs text-text/70">Connect to the internet to create a classroom.</p>}
         </form>
 
         <section className="space-y-4 rounded-lg border border-text/15 bg-surface p-5 sm:p-6" aria-labelledby="your-classrooms-heading">
@@ -279,11 +338,12 @@ export function Classrooms() {
             </div>
             <button
               type="submit"
-              disabled={addingStudent}
+              disabled={addingStudent || !online}
               className="min-h-11 rounded-md bg-blue-600 px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-wait disabled:opacity-60"
             >
               {addingStudent ? 'Adding…' : 'Add student'}
             </button>
+            {!online && <p className="text-xs text-text/70 sm:col-span-2">Connect to the internet to add a student.</p>}
             {addError && <p role="alert" className="text-sm text-red-700 sm:col-span-2">{addError}</p>}
             {addMessage && <p role="status" className="text-sm text-blue-600 dark:text-blue-300 sm:col-span-2">{addMessage}</p>}
           </form>

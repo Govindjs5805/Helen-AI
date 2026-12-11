@@ -9,6 +9,13 @@ import {
 } from 'react'
 import { supabase } from '@/services/supabase'
 import type { Profile, UserRole } from '@/types'
+import { cacheRepo } from '@/db/repositories/cacheRepo'
+import {
+  getOutboxSummary,
+  setActiveAccount,
+} from '@/db/localDb'
+import { performSafeLogout } from '@/db/logoutProtection'
+import { stopSyncEngine, syncNow } from '@/sync/syncEngine'
 
 export interface TeacherRegistrationDetails {
   instituteName: string
@@ -32,7 +39,8 @@ interface AuthContextType {
     role: UserRole,
     teacherDetails?: TeacherRegistrationDetails
   ) => Promise<{ error: string | null; needsVerification?: boolean }>
-  logout: () => Promise<{ error: string | null }>
+  logout: (decision?: 'sync' | 'keep' | 'discard') => Promise<{ error: string | null; pending?: boolean }>
+  getLogoutSummary: () => Promise<{ total: number; queued: number; syncing: number; failed: number }>
   refreshProfile: () => Promise<void>
 }
 
@@ -75,6 +83,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [loading, setLoading] = useState(true)
   const profileRequestId = useRef(0)
+  const sessionRef = useRef<import('@supabase/supabase-js').Session | null>(null)
+  const loggingOut = useRef(false)
 
   // Fetch the profiles row for the current user. Uses `maybeSingle()` so
   // a missing row doesn't error out — we fall back to deriving the profile
@@ -87,7 +97,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     const requestId = ++profileRequestId.current
+    await setActiveAccount(currentSession.user.id)
     setProfile(profileFromSession(currentSession))
+    const cacheKey = `profile:${currentSession.user.id}`
+    const ownerId = currentSession.user.id
+    const cached = await cacheRepo.getMeta<{ profile?: Profile }>(ownerId, cacheKey)
+    if (requestId === profileRequestId.current && cached?.profile) {
+      setProfile({ ...profileFromSession(currentSession), ...cached.profile })
+    }
 
     const { data, error } = await supabase
       .from('profiles')
@@ -97,6 +114,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     if (requestId === profileRequestId.current && !error && data) {
       setProfile(data as Profile)
+      const previous = await cacheRepo.getMeta<Record<string, unknown>>(ownerId, cacheKey)
+      await cacheRepo.setMeta(ownerId, cacheKey, {
+        ...previous,
+        profile: data,
+        role: (data as Profile).role,
+        studentId: (data as Profile).student_id,
+      })
     }
   }, [])
 
@@ -113,7 +137,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, authSession) => {
+      if (!authSession && !navigator.onLine && sessionRef.current && !loggingOut.current) {
+        setLoading(false)
+        return
+      }
       authStateVersion += 1
+      sessionRef.current = authSession
+      if (authSession) void setActiveAccount(authSession.user.id)
       setSession(authSession)
       setLoading(false)
 
@@ -136,9 +166,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })
 
     const initialAuthStateVersion = authStateVersion
+    const refreshCachedProfile = () => {
+      const current = sessionRef.current
+      if (current) void fetchProfile(current)
+    }
+    window.addEventListener('online', refreshCachedProfile)
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (!mounted || authStateVersion !== initialAuthStateVersion) return
       setSession(session)
+      sessionRef.current = session
       if (session) {
         void fetchProfile(session)
       } else {
@@ -148,14 +184,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }).catch(error => {
       if (!mounted || authStateVersion !== initialAuthStateVersion) return
       console.error('[Helen AI] Could not restore the saved sign-in session.', error)
-      setSession(null)
-      setProfile(null)
+      if (navigator.onLine || !sessionRef.current) {
+        setSession(null)
+        sessionRef.current = null
+        setProfile(null)
+      }
       setLoading(false)
     })
 
     return () => {
       mounted = false
       window.clearTimeout(profileFetchTimer)
+      window.removeEventListener('online', refreshCachedProfile)
       subscription.unsubscribe()
     }
   }, [fetchProfile])
@@ -166,8 +206,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(
     async (email: string, password: string) => {
+      if (!navigator.onLine) return { error: 'Internet is required to sign in for the first time. Connect and try again.' }
       const { data, error } = await supabase.auth.signInWithPassword({ email, password })
       if (error) {
+        if (!navigator.onLine || /fetch|network|connection/i.test(error.message)) {
+          return { error: 'Internet is required to sign in. Connect and try again.' }
+        }
         return { error: error.message }
       }
       // Fetch profile now rather than waiting for the onAuthStateChange tick
@@ -188,6 +232,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       role: UserRole,
       teacherDetails?: TeacherRegistrationDetails,
     ) => {
+      if (!navigator.onLine) return { error: 'Internet is required to create an account. Connect and try again.' }
       const { error: signUpError, data } =
         await supabase.auth.signUp({
           email,
@@ -209,6 +254,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         })
 
       if (signUpError) {
+        if (!navigator.onLine || /fetch|network|connection/i.test(signUpError.message)) {
+          return { error: 'Internet is required to create an account. Connect and try again.' }
+        }
         return { error: signUpError.message }
       }
 
@@ -236,12 +284,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [fetchProfile]
   )
 
-  const logout = useCallback(async () => {
-    const { error } = await supabase.auth.signOut()
-    if (error) return { error: error.message }
+  const getLogoutSummary = useCallback(async () => {
+    const ownerId = sessionRef.current?.user.id ?? session?.user.id
+    if (!ownerId) return { total: 0, queued: 0, syncing: 0, failed: 0 }
+    return getOutboxSummary(ownerId)
+  }, [session?.user.id])
+
+  const logout = useCallback(async (decision: 'sync' | 'keep' | 'discard' = 'keep') => {
+    const ownerId = sessionRef.current?.user.id ?? session?.user.id
+    if (!ownerId) return { error: null, pending: false }
+
+    loggingOut.current = true
+
+    const result = await performSafeLogout(ownerId, decision, {
+      syncAndRetry: () => syncNow({ forceRetry: true }),
+      stopSync: stopSyncEngine,
+      signOutLocal: () => supabase.auth.signOut({ scope: 'local' }),
+    })
+
+    if (result.pending) {
+      loggingOut.current = false
+      return result
+    }
+
     setProfile(null)
-    return { error: null }
-  }, [])
+    setSession(null)
+    sessionRef.current = null
+    loggingOut.current = false
+
+    for (const key of Object.keys(localStorage)) {
+      const belongsToOwner = key.includes(ownerId)
+      if (belongsToOwner || key.startsWith('helen-ai:') || key === 'accessibility-theme' || key === 'adhd-calm-mode' || key === 'theme') {
+        localStorage.removeItem(key)
+      }
+    }
+    window.dispatchEvent(new Event('helen:user-logout'))
+    return { error: null, pending: false }
+  }, [session?.user.id])
 
   return (
     <AuthContext.Provider
@@ -252,6 +331,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         login,
         register,
         logout,
+        getLogoutSummary,
         refreshProfile,
       }}
     >

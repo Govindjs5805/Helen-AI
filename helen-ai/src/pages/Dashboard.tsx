@@ -10,6 +10,9 @@ import { attentionRequest } from '@/services/attentionApi'
 import type { StudentProfile } from '@/types'
 import { AdminAttentionMetrics, ParentAttentionView } from '@/components/AttentionSharingViews'
 import { AdhdHome } from '@/components/adhd/AdhdHome'
+import { LogoutButton } from '@/components/LogoutButton'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { activityRepo } from '@/db/repositories/activityRepo'
 
 /** Greeting header with time awareness */
 function GreetingHeader({ name }: { name: string }) {
@@ -313,12 +316,17 @@ function TeacherDashboard({ name }: { name: string }) {
 }
 
 export function Dashboard() {
-  const { session, profile, loading, logout } = useAuth()
+  const { session, profile, loading } = useAuth()
   const [studentProfile, setStudentProfile] = useState<StudentProfile | null>(null)
-  const [studentActivity, setStudentActivity] = useState<{
-    xpTotal: number
-    currentStreak: number
-  } | null>(null)
+  const activityRows = useLiveQuery(
+    () => activityRepo.list(session?.user.id ?? '__none__'),
+    [session?.user.id],
+    []
+  )
+  const studentActivity = {
+    xpTotal: activityRows[0]?.xp_total ?? 0,
+    currentStreak: activityRows[0]?.current_streak ?? 0,
+  }
   const { loading: profileLoading } = useAccessibilityProfile(
     session?.user.id
   )
@@ -339,20 +347,6 @@ export function Dashboard() {
         if (data) setStudentProfile(data as StudentProfile)
       })
 
-    // Fetch student activity (XP/streak)
-    supabase
-      .from('student_activity')
-      .select('xp_total, current_streak, last_active_date')
-      .eq('student_id', session.user.id)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (data) {
-          setStudentActivity({
-            xpTotal: data.xp_total ?? 0,
-            currentStreak: data.current_streak ?? 0,
-          })
-        }
-      })
   }, [session, profile])
 
   // Loading states
@@ -386,12 +380,7 @@ export function Dashboard() {
           <div className="mt-8">
             {profile?.role === 'parent' ? <ParentAttentionView /> : profile?.role === 'admin' ? <AdminAttentionMetrics /> : null}
           </div>
-          <button
-            onClick={logout}
-            className="mt-10 inline-flex items-center justify-center rounded-xl border border-primary px-5 py-2.5 text-sm font-medium text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-          >
-            Log out
-          </button>
+          <div className="mt-10 max-w-xs"><LogoutButton /></div>
       </main>
     )
   }
@@ -434,12 +423,7 @@ export function Dashboard() {
           </section>
         )}
 
-        <button
-          onClick={logout}
-          className="mt-10 inline-flex items-center justify-center rounded-xl border border-primary px-5 py-2.5 text-sm font-medium text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-        >
-          Log out
-        </button>
+        <div className="mt-10 max-w-xs"><LogoutButton /></div>
     </main>
   )
 }

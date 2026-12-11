@@ -3,6 +3,8 @@ import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, BookOpen, CalendarDays, CheckCircle2, ClipboardList, GraduationCap, Plus, Send, Users, X } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { supabase } from '@/services/supabase'
+import { cacheRepo } from '@/db/repositories/cacheRepo'
+import { useOnlineStatus, reportConnectionResult } from '@/hooks/useOnlineStatus'
 
 interface Classroom { id: string; name: string; subject: string }
 interface RosterStudent { id: string; student_id: string; full_name: string; joined_at: string }
@@ -12,6 +14,7 @@ interface Assignment { id: string; title: string; instructions: string; due_date
 export function ClassroomDetail() {
   const { classroomId = '' } = useParams()
   const { session } = useAuth()
+  const { online } = useOnlineStatus()
   const [classroom, setClassroom] = useState<Classroom | null>(null)
   const [roster, setRoster] = useState<RosterStudent[]>([])
   const [assignments, setAssignments] = useState<Assignment[]>([])
@@ -30,31 +33,83 @@ export function ClassroomDetail() {
   const [assignmentError, setAssignmentError] = useState('')
   const [assignmentMessage, setAssignmentMessage] = useState('')
   const [query, setQuery] = useState('')
+  const [lastSnapshotAt, setLastSnapshotAt] = useState('')
+  const [retryVersion, setRetryVersion] = useState(0)
+
+  useEffect(() => {
+    const retry = () => setRetryVersion(version => version + 1)
+    window.addEventListener('helen:retry-connection', retry)
+    return () => window.removeEventListener('helen:retry-connection', retry)
+  }, [])
 
   const loadRoster = useCallback(async () => {
     if (!classroomId) return
+    const key = `teacher:${session?.user.id}:roster:${classroomId}`
+    const cached = await cacheRepo.getSnapshot<RosterStudent[]>(session?.user.id ?? '', key)
+    if (!online) {
+      if (cached) { setRoster(cached.json); setLastSnapshotAt(cached.savedAt) }
+      return
+    }
     const { data, error } = await supabase.rpc('get_classroom_roster', { p_classroom_id: classroomId })
-    if (error) throw error
-    setRoster((data ?? []) as RosterStudent[])
-  }, [classroomId])
+    if (error) {
+      reportConnectionResult(false, error.message)
+      if (cached) { setRoster(cached.json); setLastSnapshotAt(cached.savedAt); return }
+      throw error
+    }
+    const rows = (data ?? []) as RosterStudent[]
+    const snapshot = await cacheRepo.saveSnapshot(session?.user.id ?? '', key, rows)
+    setRoster(rows)
+    setLastSnapshotAt(snapshot.savedAt)
+  }, [classroomId, online, session?.user.id])
 
   const loadAssignments = useCallback(async () => {
     if (!classroomId) return
+    const key = `teacher:${session?.user.id}:assignments:${classroomId}`
+    const cached = await cacheRepo.getSnapshot<Assignment[]>(session?.user.id ?? '', key)
+    if (!online) {
+      if (cached) { setAssignments(cached.json); setLastSnapshotAt(cached.savedAt) }
+      return
+    }
     const { data, error } = await supabase.from('classroom_assignments').select('id, title, instructions, due_date, created_at').eq('classroom_id', classroomId).order('created_at', { ascending: false })
-    if (error) throw error
-    setAssignments((data ?? []) as Assignment[])
-  }, [classroomId])
+    if (error) {
+      reportConnectionResult(false, error.message)
+      if (cached) { setAssignments(cached.json); setLastSnapshotAt(cached.savedAt); return }
+      throw error
+    }
+    const rows = (data ?? []) as Assignment[]
+    const snapshot = await cacheRepo.saveSnapshot(session?.user.id ?? '', key, rows)
+    setAssignments(rows)
+    setLastSnapshotAt(snapshot.savedAt)
+  }, [classroomId, online, session?.user.id])
 
   useEffect(() => {
-    const teacherId = session?.user.id
+    const teacherId = session?.user.id ?? ''
     if (!classroomId || !teacherId) { setLoading(false); setLoadError('This class could not be found.'); return }
     let cancelled = false
     async function loadClassroom() {
       setLoading(true); setLoadError('')
+      const key = `teacher:${teacherId}:classroom:${classroomId}`
+      const cached = await cacheRepo.getSnapshot<Classroom>(teacherId, key)
+      if (!online) {
+        if (cached) { setClassroom(cached.json); setLastSnapshotAt(cached.savedAt) }
+        await Promise.all([loadRoster(), loadAssignments()])
+        if (!cancelled) setLoading(false)
+        return
+      }
       const { data, error } = await supabase.from('classrooms').select('id, name, subject').eq('id', classroomId).eq('teacher_id', teacherId).maybeSingle()
       if (cancelled) return
-      if (error || !data) { setLoadError('This class could not be found or you do not have access to it.'); setClassroom(null); setLoading(false); return }
+      if (error || !data) {
+        reportConnectionResult(false, error?.message)
+        if (cached) { setClassroom(cached.json); setLastSnapshotAt(cached.savedAt) }
+        else { setLoadError('This class could not be found or you do not have access to it.'); setClassroom(null) }
+        await Promise.all([loadRoster(), loadAssignments()])
+        if (!cancelled) setLoading(false)
+        return
+      }
+      reportConnectionResult(true)
       setClassroom(data as Classroom)
+      const snapshot = await cacheRepo.saveSnapshot(teacherId, key, data)
+      setLastSnapshotAt(snapshot.savedAt)
       try {
         await Promise.all([loadRoster(), loadAssignments()])
       } catch {
@@ -64,10 +119,11 @@ export function ClassroomDetail() {
     }
     void loadClassroom()
     return () => { cancelled = true }
-  }, [classroomId, session?.user.id, loadRoster, loadAssignments])
+  }, [classroomId, session?.user.id, online, retryVersion, loadRoster, loadAssignments])
 
   async function addStudent(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!online) { setAddError('Connect to the internet to add a student.'); return }
     if (!classroomId) return
     setAdding(true); setAddError(''); setAddMessage('')
     const normalizedId = studentIdInput.trim().toUpperCase()
@@ -86,6 +142,7 @@ export function ClassroomDetail() {
   }
 
   async function removeStudent(student: RosterStudent) {
+    if (!online) { setLoadError('Connect to the internet to remove a student.'); return }
     if (!window.confirm(`Remove ${student.full_name || student.student_id} from ${classroom?.name}? Their account will not be deleted.`)) return
     setRemovingId(student.id)
     const { error } = await supabase.from('classroom_students').delete().eq('id', student.id).eq('classroom_id', classroomId)
@@ -122,6 +179,7 @@ export function ClassroomDetail() {
 
   return <main className="mx-auto w-full max-w-7xl space-y-7 pb-10 text-text">
     <Link to="/dashboard" className="inline-flex min-h-9 items-center gap-2 text-sm font-semibold text-blue-700 hover:underline dark:text-blue-300"><ArrowLeft size={16}/> All classrooms</Link>
+    {!online && <p role="status" aria-live="polite" className="rounded-md border border-text/20 bg-surface p-3 text-sm">Offline. Showing data last synced at {lastSnapshotAt ? new Date(lastSnapshotAt).toLocaleString() : 'an unavailable time'}.</p>}
     <header className="relative overflow-hidden rounded-[28px] border border-blue-100 bg-gradient-to-br from-white via-blue-50 to-indigo-100 p-6 dark:border-blue-900/70 dark:from-[#101a35] dark:via-[#111f42] dark:to-[#172b5b] sm:p-8">
       <div className="relative flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
         <div><span className="inline-flex rounded-full border border-blue-200 bg-white/80 px-3 py-1 text-xs font-bold uppercase tracking-wider text-blue-700 dark:border-blue-800 dark:bg-white/5 dark:text-blue-200">{classroom.subject}</span><h1 className="mt-3 font-heading text-3xl font-bold text-slate-900 dark:text-white sm:text-4xl">{classroom.name}</h1><p className="mt-2 max-w-xl text-sm leading-6 text-slate-600 dark:text-slate-300">Class overview, learner roster, progress links and learning activities in one dedicated space.</p></div>
@@ -154,10 +212,11 @@ export function ClassroomDetail() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-xs font-bold uppercase tracking-widest text-blue-700 dark:text-blue-300">Learners</p><h2 className="mt-1 text-2xl font-bold">Student roster</h2><p className="mt-1 text-sm text-text/65">Open a student’s progress to see their learning activity.</p></div><label className="text-sm"><span className="sr-only">Search students</span><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search name or ID" className="min-h-10 w-full rounded-xl border border-slate-200 bg-surface px-3 text-sm outline-none focus:border-blue-500 sm:w-56 dark:border-slate-700"/></label></div>
         <form onSubmit={addStudent} className="grid gap-3 rounded-2xl border border-slate-200 bg-surface p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end dark:border-slate-700">
           <label className="space-y-1.5 text-sm font-semibold">Add student by Student ID<input required value={studentIdInput} onChange={e => setStudentIdInput(e.target.value)} placeholder="HAI-2026-0001" autoCapitalize="characters" autoComplete="off" className="min-h-11 w-full rounded-xl border border-slate-200 bg-background px-3 font-mono font-normal text-text outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 dark:border-slate-700"/></label>
-          <button disabled={adding} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 font-bold text-white hover:bg-blue-800 disabled:opacity-60 dark:bg-blue-500 dark:text-slate-950"><Plus size={17}/>{adding ? 'Adding…' : 'Add student'}</button>
+          <button disabled={adding || !online} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 font-bold text-white hover:bg-blue-800 disabled:opacity-60 dark:bg-blue-500 dark:text-slate-950"><Plus size={17}/>{adding ? 'Adding…' : 'Add student'}</button>
           {addError && <p role="alert" className="text-sm text-red-600 sm:col-span-2">{addError}</p>}{addMessage && <p role="status" className="text-sm text-blue-700 sm:col-span-2 dark:text-blue-300">{addMessage}</p>}
+          {!online && <p className="text-xs text-text/70 sm:col-span-2">Connect to the internet to add a student.</p>}
         </form>
-        {roster.length === 0 ? <div className="rounded-2xl border border-dashed border-slate-300 bg-surface p-8 text-center dark:border-slate-700"><Users size={28} className="mx-auto text-blue-600"/><h3 className="mt-3 font-bold">No students added yet</h3><p className="mt-1 text-sm text-text/65">Add a student using their Helen AI Student ID.</p></div> : filteredRoster.length === 0 ? <p className="rounded-2xl border border-slate-200 bg-surface p-5 text-sm text-text/65 dark:border-slate-700">No students match that search.</p> : <div className="overflow-hidden rounded-2xl border border-slate-200 bg-surface dark:border-slate-700"><div className="overflow-x-auto"><table className="w-full min-w-[38rem] text-left text-sm"><thead className="bg-background text-text/65"><tr><th className="px-4 py-3 font-semibold">Student</th><th className="px-4 py-3 font-semibold">Student ID</th><th className="px-4 py-3 font-semibold">Joined</th><th className="px-4 py-3 font-semibold">Actions</th></tr></thead><tbody className="divide-y divide-slate-100 dark:divide-slate-800">{filteredRoster.map(s => <tr key={s.id} className="transition hover:bg-blue-50/50 dark:hover:bg-blue-950/20"><td className="px-4 py-4"><div className="flex items-center gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-100 text-xs font-bold text-blue-800 dark:bg-blue-950 dark:text-blue-200">{s.full_name.split(/\s+/).filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase() || 'ST'}</span><span className="font-semibold">{s.full_name || 'Student'}</span></div></td><td className="px-4 py-4 font-mono text-xs">{s.student_id}</td><td className="px-4 py-4 text-text/65">{new Date(s.joined_at).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})}</td><td className="px-4 py-4"><div className="flex items-center gap-3"><Link to={`/student-progress?studentId=${encodeURIComponent(s.student_id)}&classroomId=${encodeURIComponent(classroomId)}`} className="font-bold text-blue-700 hover:underline dark:text-blue-300">Progress</Link><button type="button" disabled={removingId===s.id} onClick={()=>void removeStudent(s)} className="text-xs font-semibold text-red-600 hover:underline disabled:opacity-50">{removingId===s.id?'Removing…':'Remove'}</button></div></td></tr>)}</tbody></table></div></div>}
+        {roster.length === 0 ? <div className="rounded-2xl border border-dashed border-slate-300 bg-surface p-8 text-center dark:border-slate-700"><Users size={28} className="mx-auto text-blue-600"/><h3 className="mt-3 font-bold">No students added yet</h3><p className="mt-1 text-sm text-text/65">Add a student using their Helen AI Student ID.</p></div> : filteredRoster.length === 0 ? <p className="rounded-2xl border border-slate-200 bg-surface p-5 text-sm text-text/65 dark:border-slate-700">No students match that search.</p> : <div className="overflow-hidden rounded-2xl border border-slate-200 bg-surface dark:border-slate-700"><div className="overflow-x-auto"><table className="w-full min-w-[38rem] text-left text-sm"><thead className="bg-background text-text/65"><tr><th className="px-4 py-3 font-semibold">Student</th><th className="px-4 py-3 font-semibold">Student ID</th><th className="px-4 py-3 font-semibold">Joined</th><th className="px-4 py-3 font-semibold">Actions</th></tr></thead><tbody className="divide-y divide-slate-100 dark:divide-slate-800">{filteredRoster.map(s => <tr key={s.id} className="transition hover:bg-blue-50/50 dark:hover:bg-blue-950/20"><td className="px-4 py-4"><div className="flex items-center gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-100 text-xs font-bold text-blue-800 dark:bg-blue-950 dark:text-blue-200">{s.full_name.split(/\s+/).filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase() || 'ST'}</span><span className="font-semibold">{s.full_name || 'Student'}</span></div></td><td className="px-4 py-4 font-mono text-xs">{s.student_id}</td><td className="px-4 py-4 text-text/65">{new Date(s.joined_at).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})}</td><td className="px-4 py-4"><div className="flex items-center gap-3"><Link to={`/student-progress?studentId=${encodeURIComponent(s.student_id)}&classroomId=${encodeURIComponent(classroomId)}`} className="font-bold text-blue-700 hover:underline dark:text-blue-300">Progress</Link><button type="button" disabled={!online || removingId===s.id} title={!online ? 'Connect to the internet to remove a student.' : undefined} onClick={()=>void removeStudent(s)} className="text-xs font-semibold text-red-600 hover:underline disabled:opacity-50">{removingId===s.id?'Removing…':'Remove'}</button></div></td></tr>)}</tbody></table></div></div>}
       </div>
 
       <aside className="space-y-4">

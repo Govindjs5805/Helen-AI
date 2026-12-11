@@ -8,6 +8,7 @@ import {
 } from 'react'
 import type { AccessibilityNeedType } from '@/types'
 import { supabase } from '@/services/supabase'
+import { cacheRepo } from '@/db/repositories/cacheRepo'
 import {
   getPresetName,
   getThemeTokens,
@@ -64,6 +65,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let currentRequest = 0
     let isMounted = true
+    const resetUserTheme = () => {
+      setActiveDisabilityPresetState(null)
+      setCalmModeState(false)
+      setTheme('dark')
+    }
+    window.addEventListener('helen:user-logout', resetUserTheme)
 
     const fetchActivePreset = async (
       session: Awaited<ReturnType<typeof supabase.auth.getSession>>['data']['session']
@@ -74,6 +81,17 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         return
       }
 
+      const cacheKey = `profile:${session.user.id}`
+      const cachedProfile = await cacheRepo.getMeta<{
+        role?: string
+        studentId?: string | null
+        primaryAccessibilityNeed?: AccessibilityNeedType | null
+      }>(session.user.id, cacheKey)
+      if (!isMounted || request !== currentRequest) return
+      if (cachedProfile?.primaryAccessibilityNeed) {
+        setActiveDisabilityPreset(getPresetName(cachedProfile.primaryAccessibilityNeed))
+      }
+
       const { data: profile, error: profileError } = await supabase
         .from('profiles')
         .select('role')
@@ -81,7 +99,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         .maybeSingle()
 
       if (!isMounted || request !== currentRequest) return
-      if (profileError || !profile || !['student', 'teacher'].includes(profile.role)) {
+      if (profileError || !profile) {
+        return
+      }
+      if (!['student', 'teacher'].includes(profile.role)) {
         setActiveDisabilityPreset(null)
         return
       }
@@ -92,15 +113,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         .eq('student_id', session.user.id)
 
       if (!isMounted || request !== currentRequest) return
+      let detectedNeed: AccessibilityNeedType | null = null
       if (needsError || !needs || needs.length === 0) {
-        const stored = typeof window !== 'undefined' ? localStorage.getItem('accessibility-theme') : null
-        if (stored === 'adhd') {
-          setActiveDisabilityPreset('adhd')
-        } else {
-          setActiveDisabilityPreset(null)
-        }
+        const stored = cachedProfile?.primaryAccessibilityNeed ??
+          (typeof window !== 'undefined' ? localStorage.getItem('accessibility-theme') : null)
+        setActiveDisabilityPreset(getPresetName(stored as AccessibilityNeedType | null))
       } else {
-        const detectedNeed = (
+        detectedNeed = (
           needs.find(n => n.priority === 'primary')?.need_type ||
           needs.find(n => n.need_type === 'adhd')?.need_type ||
           needs[0]?.need_type ||
@@ -108,6 +127,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         ) as AccessibilityNeedType | null
         setActiveDisabilityPreset(getPresetName(detectedNeed))
       }
+      await cacheRepo.setMeta(session.user.id, cacheKey, {
+        ...cachedProfile,
+        role: profile.role,
+        studentId: (profile as { student_id?: string | null }).student_id ?? null,
+        primaryAccessibilityNeed: detectedNeed ?? cachedProfile?.primaryAccessibilityNeed ?? null,
+      })
 
       if (profile.role === 'student') {
         const { data: preferences, error: preferencesError } = await supabase
@@ -142,6 +167,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
     return () => {
       isMounted = false
+      window.removeEventListener('helen:user-logout', resetUserTheme)
       subscription.unsubscribe()
     }
   }, [])

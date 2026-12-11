@@ -7,8 +7,12 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      injectRegister: 'auto',
-      registerType: 'autoUpdate',
+      injectRegister: null,
+      registerType: 'prompt',
+      devOptions: {
+        enabled: true,
+        type: 'module',
+      },
       manifest: {
         name: 'Helen AI',
         short_name: 'Helen',
@@ -38,17 +42,31 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,ttf}'],
         globIgnores: ['**/yy.png'],
+        navigateFallback: 'index.html',
+        navigateFallbackDenylist: [/^\/api(?:\/|$)/i, /^\/.*supabase(?:\.co)?(?:\/|$)/i],
         runtimeCaching: [
           {
-            urlPattern: ({ request }) =>
-              request.destination === 'style' ||
-              request.destination === 'script' ||
-              request.destination === 'worker',
+            urlPattern: ({ request, url }) =>
+              request.destination === 'font' &&
+              !url.hostname.endsWith('.supabase.co') &&
+              !url.pathname.startsWith('/api/'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'font-cache',
+              expiration: { maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 * 365 },
+            },
+          },
+          {
+            urlPattern: ({ request, url }) =>
+              request.destination === 'image' &&
+              !url.hostname.endsWith('.supabase.co') &&
+              !url.pathname.startsWith('/api/'),
             handler: 'StaleWhileRevalidate',
             options: {
-              cacheName: 'assets-cache',
+              cacheName: 'image-cache',
+              expiration: { maxEntries: 80, maxAgeSeconds: 60 * 60 * 24 * 30 },
             },
           },
         ],

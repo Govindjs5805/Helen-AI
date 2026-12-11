@@ -1,21 +1,14 @@
 import { useState } from 'react'
-import { useAuth } from '@/context/AuthContext'
+import { LogoutConfirmation } from '@/components/LogoutConfirmation'
 
 export function LogoutButton({ compact = false }: { compact?: boolean }) {
-  const { logout } = useAuth()
-  const [error, setError] = useState('')
-
-  async function handleLogout() {
-    setError('')
-    const result = await logout()
-    if (result.error) setError('Could not log out. Please try again.')
-  }
+  const [confirmationOpen, setConfirmationOpen] = useState(false)
 
   return (
     <div className={compact ? 'min-w-0' : 'w-full'}>
       <button
         type="button"
-        onClick={() => void handleLogout()}
+        onClick={() => setConfirmationOpen(true)}
         className={compact
           ? 'flex min-h-12 w-full flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 text-text/70 transition-colors hover:bg-red-700/10 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50'
           : 'flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-text/75 transition-colors hover:bg-red-700/10 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50'}
@@ -23,7 +16,7 @@ export function LogoutButton({ compact = false }: { compact?: boolean }) {
         <LogoutIcon className={compact ? 'h-5 w-5' : 'h-5 w-5 shrink-0'} />
         <span className={compact ? 'text-[10px] font-medium' : ''}>Log out</span>
       </button>
-      {error && <p role="alert" className="mt-1 text-xs text-red-700">{error}</p>}
+      <LogoutConfirmation open={confirmationOpen} onClose={() => setConfirmationOpen(false)} />
     </div>
   )
 }

@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { supabase } from '@/services/supabase'
 import { TeacherAttentionSummary } from '@/components/AttentionSharingViews'
+import { cacheRepo } from '@/db/repositories/cacheRepo'
+import { useAuth } from '@/context/AuthContext'
+import { useOnlineStatus, reportConnectionResult } from '@/hooks/useOnlineStatus'
 
 interface StudentProgressSummary {
   student_id: string
@@ -12,12 +15,22 @@ interface StudentProgressSummary {
 }
 
 export function StudentProgress() {
+  const { session } = useAuth()
+  const { online } = useOnlineStatus()
   const [searchParams] = useSearchParams()
   const studentId = searchParams.get('studentId')?.trim().toUpperCase() ?? ''
   const classroomId = searchParams.get('classroomId')?.trim() ?? ''
   const [summary, setSummary] = useState<StudentProgressSummary | null>(null)
   const [loading, setLoading] = useState(Boolean(studentId))
   const [error, setError] = useState('')
+  const [lastSnapshotAt, setLastSnapshotAt] = useState('')
+  const [retryVersion, setRetryVersion] = useState(0)
+
+  useEffect(() => {
+    const retry = () => setRetryVersion(version => version + 1)
+    window.addEventListener('helen:retry-connection', retry)
+    return () => window.removeEventListener('helen:retry-connection', retry)
+  }, [])
 
   useEffect(() => {
     if (!studentId) {
@@ -30,21 +43,42 @@ export function StudentProgress() {
     let cancelled = false
     setLoading(true)
     setError('')
-    supabase
-      .rpc('get_rostered_student_progress', { p_student_id: studentId })
-      .then(({ data, error: requestError }) => {
-        if (cancelled) return
-        if (requestError || !data?.[0]) {
+    const snapshotKey = `teacher:${session?.user.id}:student-progress:${studentId}`
+    const loadSummary = async () => {
+      const cached = await cacheRepo.getSnapshot<StudentProgressSummary>(session?.user.id ?? '', snapshotKey)
+      if (!online) {
+        if (cached) {
+          setSummary(cached.json)
+          setLastSnapshotAt(cached.savedAt)
+        } else setError('No saved progress summary is available on this device.')
+        setLoading(false)
+        return
+      }
+      const { data, error: requestError } = await supabase
+        .rpc('get_rostered_student_progress', { p_student_id: studentId })
+      if (cancelled) return
+      if (requestError || !data?.[0]) {
+        reportConnectionResult(false, requestError?.message)
+        if (cached) {
+          setSummary(cached.json)
+          setLastSnapshotAt(cached.savedAt)
+        } else {
           setSummary(null)
           setError('Student progress is unavailable for this ID or the student is no longer on your roster.')
-        } else {
-          setSummary(data[0] as StudentProgressSummary)
         }
-        setLoading(false)
-      })
+      } else {
+        reportConnectionResult(true)
+        const value = data[0] as StudentProgressSummary
+        const snapshot = await cacheRepo.saveSnapshot(session?.user.id ?? '', snapshotKey, value)
+        setSummary(value)
+        setLastSnapshotAt(snapshot.savedAt)
+      }
+      setLoading(false)
+    }
+    void loadSummary()
 
     return () => { cancelled = true }
-  }, [studentId])
+  }, [studentId, online, session?.user.id, retryVersion])
 
   const backLink = classroomId ? `/classrooms/${encodeURIComponent(classroomId)}` : '/dashboard'
   const backLabel = classroomId ? 'Back to class roster' : 'Back to dashboard'
@@ -83,6 +117,7 @@ export function StudentProgress() {
         <h1 className="mt-3 font-heading text-3xl font-bold">{summary.full_name || 'Student'} progress</h1>
         <p className="mt-1 font-mono text-sm text-text/70">{summary.student_id}</p>
       </header>
+      {!online && <p role="status" aria-live="polite" className="rounded-md border border-text/20 bg-surface p-3 text-sm">Offline. Showing data last synced at {lastSnapshotAt ? new Date(lastSnapshotAt).toLocaleString() : 'an unavailable time'}.</p>}
 
       <dl className="grid gap-4 sm:grid-cols-2">
         <div className="rounded-lg border border-text/15 bg-surface p-5">

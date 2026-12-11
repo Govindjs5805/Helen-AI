@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import { BookOpen, Plus, Users, Search, GraduationCap, ChevronRight, Sparkles } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { supabase } from '@/services/supabase'
+import { cacheRepo } from '@/db/repositories/cacheRepo'
+import { useOnlineStatus, reportConnectionResult } from '@/hooks/useOnlineStatus'
 
 interface TeacherDetails { institute_name: string; place: string; designation: string | null }
 interface Classroom { id: string; name: string; subject: string; created_at: string; student_count: number | null }
@@ -11,6 +13,7 @@ const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2)
 
 export function Dashboard() {
   const { session, profile } = useAuth()
+  const { online } = useOnlineStatus()
   const [details, setDetails] = useState<TeacherDetails | null>(null)
   const [classes, setClasses] = useState<Classroom[]>([])
   const [loading, setLoading] = useState(true)
@@ -21,44 +24,85 @@ export function Dashboard() {
   const [search, setSearch] = useState('')
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState('')
+  const [lastSnapshotAt, setLastSnapshotAt] = useState('')
 
   useEffect(() => {
-    const teacherId = session?.user.id
+    const teacherId = session?.user.id ?? ''
     if (!teacherId) { setLoading(false); return }
     let cancelled = false
     async function load() {
       setLoading(true); setError('')
+      const key = `teacher:${teacherId}:dashboard`
+      const cached = await cacheRepo.getSnapshot<{ details: TeacherDetails | null; classes: Classroom[] }>(teacherId, key)
+      if (!online) {
+        if (cached) {
+          setDetails(cached.json.details)
+          setClasses(cached.json.classes)
+          setLastSnapshotAt(cached.savedAt)
+        }
+        setLoading(false)
+        return
+      }
       const [teacher, classroom] = await Promise.all([
         supabase.from('teacher_profiles').select('institute_name, place, designation').eq('id', teacherId).maybeSingle(),
         supabase.from('classrooms').select('id, name, subject, created_at').eq('teacher_id', teacherId).order('created_at', { ascending: false }),
       ])
       if (cancelled) return
       if (!teacher.error) setDetails(teacher.data as TeacherDetails | null)
-      if (classroom.error) { setError('We could not load your classes. Please refresh and try again.'); setClasses([]) }
+      if (classroom.error) {
+        reportConnectionResult(false, classroom.error.message)
+        if (cached) {
+          setDetails(cached.json.details)
+          setClasses(cached.json.classes)
+          setLastSnapshotAt(cached.savedAt)
+        } else { setError('We could not load your classes. Please refresh and try again.'); setClasses([]) }
+      }
       else {
         const rows = classroom.data ?? []
-        if (!rows.length) setClasses([])
+        if (!rows.length) {
+          setClasses([])
+          reportConnectionResult(true)
+        }
         else {
           const roster = await supabase.from('classroom_students').select('classroom_id').in('classroom_id', rows.map(x => x.id))
           if (cancelled) return
+          reportConnectionResult(!roster.error, roster.error?.message)
           const counts = new Map<string, number>()
           for (const row of roster.data ?? []) counts.set(row.classroom_id, (counts.get(row.classroom_id) ?? 0) + 1)
-          setClasses(rows.map(row => ({ ...row, student_count: roster.error ? null : counts.get(row.id) ?? 0 })))
+          const classesWithCounts = rows.map(row => ({ ...row, student_count: roster.error ? null : counts.get(row.id) ?? 0 }))
+          setClasses(classesWithCounts)
+          const snapshot = await cacheRepo.saveSnapshot(teacherId, key, {
+            details: teacher.data as TeacherDetails | null,
+            classes: classesWithCounts,
+          })
+          setLastSnapshotAt(snapshot.savedAt)
+        }
+        if (!rows.length) {
+          const snapshot = await cacheRepo.saveSnapshot(teacherId, key, { details: teacher.data as TeacherDetails | null, classes: [] })
+          setLastSnapshotAt(snapshot.savedAt)
         }
       }
       setLoading(false)
     }
     void load()
     return () => { cancelled = true }
-  }, [session?.user.id])
+  }, [session?.user.id, online])
 
   async function createClass(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!online) { setCreateError('Connect to the internet to create a class.'); return }
     if (!session?.user.id) return
     setCreating(true); setCreateError('')
     const { data, error } = await supabase.from('classrooms').insert({ teacher_id: session.user.id, name: name.trim(), subject: subject.trim() }).select('id, name, subject, created_at').single()
     if (error || !data) setCreateError('Could not create this class. Check the details and try again.')
-    else { setClasses(old => [{ ...data, student_count: 0 }, ...old]); setName(''); setSubject(''); setFormOpen(false) }
+    else {
+      const updated = [{ ...data, student_count: 0 }, ...classes]
+      setClasses(updated)
+      const key = `teacher:${session.user.id}:dashboard`
+      const currentDetails = await cacheRepo.getSnapshot<{ details: TeacherDetails | null; classes: Classroom[] }>(session.user.id, key)
+      await cacheRepo.saveSnapshot(session.user.id, key, { details: currentDetails?.json.details ?? null, classes: updated })
+      setName(''); setSubject(''); setFormOpen(false)
+    }
     setCreating(false)
   }
 
@@ -66,6 +110,7 @@ export function Dashboard() {
   const totalStudents = classes.reduce((sum, c) => sum + (c.student_count ?? 0), 0)
 
   return <main className="mx-auto w-full max-w-7xl space-y-8 pb-10 text-text">
+    {!online && <p role="status" aria-live="polite" className="rounded-md border border-text/20 bg-surface p-3 text-sm">Offline. Showing data last synced at {lastSnapshotAt ? new Date(lastSnapshotAt).toLocaleString() : 'an unavailable time'}.</p>}
     <header className="relative overflow-hidden rounded-[28px] border border-blue-100 bg-gradient-to-br from-white via-blue-50 to-indigo-100 p-6 shadow-sm dark:border-blue-900/70 dark:from-[#101a35] dark:via-[#111f42] dark:to-[#172b5b] sm:p-9">
       <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-16 h-64 w-64 rounded-full bg-blue-300/30 blur-3xl dark:bg-blue-500/15"/>
       <div className="relative flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
@@ -91,7 +136,8 @@ export function Dashboard() {
         <label className="space-y-1.5 text-sm font-semibold">Subject<input required maxLength={80} value={subject} onChange={e => setSubject(e.target.value)} placeholder="e.g. Science" className="min-h-12 w-full rounded-xl border border-slate-200 bg-background px-4 font-normal text-text outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 dark:border-slate-700"/></label>
       </div>
       {createError && <p role="alert" className="mt-3 text-sm text-red-600">{createError}</p>}
-      <div className="mt-5 flex flex-wrap gap-3"><button disabled={creating} className="min-h-11 rounded-xl bg-blue-700 px-5 font-bold text-white hover:bg-blue-800 disabled:opacity-60 dark:bg-blue-500 dark:text-slate-950">{creating ? 'Creating…' : 'Create class'}</button><button type="button" onClick={() => setFormOpen(false)} className="min-h-11 rounded-xl border border-slate-200 px-5 font-semibold hover:bg-background dark:border-slate-700">Cancel</button></div>
+      <div className="mt-5 flex flex-wrap gap-3"><button disabled={creating || !online} className="min-h-11 rounded-xl bg-blue-700 px-5 font-bold text-white hover:bg-blue-800 disabled:opacity-60 dark:bg-blue-500 dark:text-slate-950">{creating ? 'Creating…' : 'Create class'}</button><button type="button" onClick={() => setFormOpen(false)} className="min-h-11 rounded-xl border border-slate-200 px-5 font-semibold hover:bg-background dark:border-slate-700">Cancel</button></div>
+      {!online && <p className="mt-3 text-xs text-text/70">Connect to the internet to create a class.</p>}
     </form>}
 
     <section className="space-y-5">

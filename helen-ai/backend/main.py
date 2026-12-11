@@ -293,12 +293,13 @@ async def rest_request(
     *,
     params: dict[str, str] | None = None,
     payload: dict[str, Any] | None = None,
+    upsert: bool = False,
 ) -> Any:
     base_url = required_env('SUPABASE_URL').rstrip('/')
     url = f'{base_url}/rest/v1/{table_or_path}'
     headers = service_headers()
     if method in {'POST', 'PATCH'}:
-        headers['Prefer'] = 'return=representation'
+        headers['Prefer'] = 'resolution=merge-duplicates,return=representation' if upsert else 'return=representation'
     async with httpx.AsyncClient(timeout=30) as client:
         response = await request_supabase(
             client,
@@ -540,17 +541,24 @@ def source_for_file(upload: UploadFile) -> Literal['pdf', 'image', 'text']:
     raise HTTPException(status_code=415, detail='Choose a PDF, image, or plain-text file.')
 
 
-async def create_document(student_id: str, title: str, source_type: str) -> dict[str, Any]:
+async def create_document(
+    student_id: str,
+    title: str,
+    source_type: str,
+    document_id: UUID | None = None,
+) -> dict[str, Any]:
     result = await rest_request(
         'POST', 'documents',
-        params={'select': 'id,title,source_type,status,created_at'},
+        params={'select': 'id,title,source_type,status,created_at', **({'on_conflict': 'id'} if document_id else {})},
         payload={
+            **({'id': str(document_id)} if document_id else {}),
             'student_id': student_id,
             'title': title,
-            'original_text': '',
+            **({'original_text': ''} if not document_id else {}),
             'source_type': source_type,
             'status': 'processing',
         },
+        upsert=document_id is not None,
     )
     if not result:
         raise HTTPException(status_code=502, detail='We could not start this upload. Try again.')
@@ -1169,6 +1177,7 @@ async def upload_document(
     file: UploadFile | None = File(default=None),
     text: str | None = Form(default=None),
     title: str | None = Form(default=None),
+    document_id: UUID | None = Form(default=None),
     student: dict[str, str] = Depends(current_student),
 ) -> dict[str, Any]:
     pasted_text = (text or '').strip()
@@ -1189,7 +1198,7 @@ async def upload_document(
         file_bytes = b''
         document_title = (title or '').strip()[:180] or 'Pasted text'
 
-    document = await create_document(student['student_id'], document_title, source_type)
+    document = await create_document(student['student_id'], document_title, source_type, document_id)
     document_id = UUID(document['id'])
 
     ocr_confidence: float | None = None

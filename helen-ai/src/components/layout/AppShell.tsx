@@ -4,12 +4,17 @@ import { Sidebar } from './Sidebar'
 import { MobileBottomNav } from './MobileBottomNav'
 import { useReadingTheme } from '@/context/ReadingThemeContext'
 import { QuickThoughtCapture } from '@/components/QuickThoughtCapture'
+import { ConnectionBadge } from '@/components/layout/ConnectionBadge'
+import { ServiceWorkerUpdatePrompt } from '@/components/ServiceWorkerUpdatePrompt'
+import { useAuth } from '@/context/AuthContext'
+import { startSyncEngine, stopSyncEngine } from '@/sync/syncEngine'
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(() =>
     window.matchMedia('(min-width: 768px)').matches
   )
   const location = useLocation()
+  const { session, profile } = useAuth()
   const focusMode = location.pathname === '/focus'
   const { adhdEnabled } = useReadingTheme()
 
@@ -24,6 +29,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     desktopMedia.addEventListener('change', handleBreakpointChange)
     return () => desktopMedia.removeEventListener('change', handleBreakpointChange)
   }, [])
+
+  useEffect(() => {
+    if (!session?.user.id || profile?.role !== 'student') {
+      stopSyncEngine()
+      return
+    }
+    return startSyncEngine(session.user.id)
+  }, [session?.user.id, profile?.role])
 
   return (
     <div className={`flex min-h-dvh w-full overflow-x-clip transition-colors duration-200 ${
@@ -44,6 +57,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Page content */}
       <div className="flex min-w-0 flex-1 flex-col">
+        <ConnectionBadge />
         <main className={focusMode
           ? 'min-w-0 flex-1 px-4 py-3'
           : 'min-w-0 flex-1 px-4 py-6 pb-[calc(5rem+env(safe-area-inset-bottom)+5rem)] sm:px-6 md:px-8 md:pb-24'}>
@@ -54,6 +68,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Mobile bottom tab bar */}
       {!focusMode && <MobileBottomNav maxVisible={4} />}
       {!focusMode && adhdEnabled && <QuickThoughtCapture />}
+      <ServiceWorkerUpdatePrompt />
     </div>
   )
 }

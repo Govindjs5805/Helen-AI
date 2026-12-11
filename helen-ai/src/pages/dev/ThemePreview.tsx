@@ -35,7 +35,9 @@ export function ThemePreview() {
     '--color-primary': tokens.colors.primary,
     '--color-accent': tokens.colors.accent,
     '--font-family': tokens.font.family,
-    '--font-heading': tokens.font.family,
+    '--font-heading': preset === 'dyslexia' || preset === 'visual_impairment'
+      ? tokens.font.family
+      : "'Fredoka', system-ui, sans-serif",
     '--font-size-multiplier': tokens.font.sizeMultiplier,
     '--font-letter-spacing': tokens.font.letterSpacing,
     '--font-line-height': tokens.font.lineHeight,
@@ -110,7 +112,7 @@ export function ThemePreview() {
           </div>
           {tokens.layout.forcesOwnContrast && (
             <p role="status" className="text-sm text-text">
-              Optimized for visual accessibility. Both settings show the same fixed contrast.
+              Optimized for visual accessibility. Light and dark each use a fixed high-contrast palette.
             </p>
           )}
         </section>
@@ -119,7 +121,10 @@ export function ThemePreview() {
           aria-label="Sample theme"
           className="max-w-xl rounded-lg border border-text/20 bg-surface p-6"
         >
-          <p className="text-xs font-semibold uppercase text-primary">Helen AI</p>
+          <p
+            className="text-xs font-semibold uppercase"
+            style={{ color: tokens.layout.forcesOwnContrast ? tokens.colors.text : tokens.colors.primary }}
+          >Helen AI</p>
           <h2 className="mt-2 font-heading text-2xl font-bold text-text">
             A clear place to begin
           </h2>

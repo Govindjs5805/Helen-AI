@@ -6,7 +6,6 @@ import { useTextToSpeech } from '@/hooks/useTextToSpeech'
 import { useReadingTheme } from '@/context/ReadingThemeContext'
 import { apiBaseUrl, apiFetch } from '@/services/api'
 import { AdhdDecorations } from '@/components/adhd/AdhdDecorations'
-import { ThemeToggle } from '@/components/ThemeToggle'
 
 type DocumentStatus = 'processing' | 'done' | 'failed'
 type SourceType = 'pdf' | 'image' | 'text'
@@ -727,9 +726,6 @@ export function DocumentSimplifier({ preview = false, initialOutputType = 'simpl
                   </span>
                 </div>
               ) : null}
-            </div>
-            <div className="shrink-0 pl-3">
-              <ThemeToggle />
             </div>
           </div>
           {!isAdhd && (

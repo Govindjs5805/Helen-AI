@@ -33,7 +33,7 @@ const NEED_OPTIONS: {
   { value: 'dyslexia', icon: '📖', label: 'Dyslexia', description: 'Easier-to-read font and spacing', support: 'dyslexia font, 110% text, wider spacing' },
   { value: 'adhd', icon: '🎯', label: 'ADHD', description: 'Fewer distractions, short focused tasks', support: 'reduced motion' },
   { value: 'autism_spectrum', icon: '🧩', label: 'Autism spectrum', description: 'Calm, predictable interface', support: 'reduced motion' },
-  { value: 'visual_impairment', icon: '👁️', label: 'Visual impairment', description: 'Large text, high contrast, read-aloud', support: '130% text, high contrast, read-aloud' },
+  { value: 'visual_impairment', icon: '👁️', label: 'Visual impairment', description: 'Large text, high contrast, read-aloud', support: '120% text, high contrast, read-aloud' },
   { value: 'hearing_impairment', icon: '🦻', label: 'Hearing impairment', description: 'Captions and visual cues', support: 'captions' },
   { value: 'learning_disability', icon: '🧠', label: 'Learning disability', description: 'Flexible support for different learning needs', support: 'personalized learning support' },
   { value: 'other_learning_disability', icon: '✨', label: 'Something else', description: 'Doesn’t fit neatly into one category', support: 'flexible, personalized support' },

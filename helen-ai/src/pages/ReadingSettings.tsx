@@ -10,8 +10,9 @@ import {
 
 export function ReadingSettings() {
   const {
-    preferences, savePreferences, setPreferences, error, dyslexiaEnabled,
+    preferences, savePreferences, setPreferences, error,
     attentionPreferences, setAttentionPreferences, saveAttentionPreferences, adhdEnabled,
+    readingProfileEnabled,
   } = useReadingTheme()
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
@@ -44,7 +45,7 @@ export function ReadingSettings() {
         <p className="text-sm font-semibold text-primary">ACCESSIBILITY SETTINGS</p>
         <h1 className="mt-1 font-heading text-3xl font-bold">Reading profile</h1>
         <p className="mt-2 text-sm text-text/70">
-          {dyslexiaEnabled || adhdEnabled ? 'Your choices apply across Helen AI.' : 'These preferences are saved for your account and take effect when the related support is enabled.'}
+          {readingProfileEnabled || adhdEnabled ? 'Your choices apply across Helen AI.' : 'These preferences are saved for your account and take effect when the related support is enabled.'}
         </p>
       </header>
       {error && <p role="alert" className="rounded-md border border-text/20 bg-surface p-3 text-sm">{error}</p>}

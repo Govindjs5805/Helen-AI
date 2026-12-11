@@ -293,7 +293,7 @@ body {
 }
 
 h1, h2, h3, h4, h5, h6 {
-  font-family: var(--adhd-font-display) !important;
+  font-family: var(--font-heading) !important;
   font-weight: 700;
   letter-spacing: normal !important;
   line-height: 1.15 !important;
@@ -327,6 +327,15 @@ input::placeholder,
 textarea::placeholder {
   color: var(--color-text-muted) !important;
   opacity: 1 !important;
+}
+
+/* The sidebar scrolls internally on short viewports; keep the scrollbar hidden. */
+.sidebar-nav {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.sidebar-nav::-webkit-scrollbar {
+  display: none;
 }
 
 /* Preset layout flags use the same root attribute as the theme tokens. */
@@ -482,4 +491,32 @@ textarea::placeholder {
   [class*="ring-green-"], [class*="ring-emerald-"], [class*="ring-lime-"]
 ) {
   --tw-ring-color: rgb(96 165 250 / 0.5) !important;
+}
+
+/* Compact top bar on small screens: the logo link and theme toggle should not
+   inherit the large-touch-target padding, which otherwise makes them oversized. */
+@media (max-width: 767px) {
+  :root .shell-topbar a,
+  :root .shell-topbar button {
+    min-height: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+
+  :root .shell-topbar .shell-toggle button {
+    height: 36px;
+    width: 36px;
+    min-height: 36px;
+    border-radius: 10px;
+  }
+
+  :root .shell-topbar .shell-toggle button svg {
+    height: 16px;
+    width: 16px;
+  }
+
+  :root[data-large-touch-targets="true"] .mobile-bottom-nav .mobile-nav-item {
+    padding-top: 0;
+    padding-bottom: 0;
+  }
 }

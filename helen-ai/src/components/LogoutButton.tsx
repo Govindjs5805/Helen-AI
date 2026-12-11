@@ -1,7 +1,13 @@
 import { useState } from 'react'
 import { useAuth } from '@/context/AuthContext'
 
-export function LogoutButton({ compact = false }: { compact?: boolean }) {
+export function LogoutButton({
+  compact = false,
+  className = '',
+}: {
+  compact?: boolean
+  className?: string
+}) {
   const { logout } = useAuth()
   const [error, setError] = useState('')
 
@@ -17,8 +23,8 @@ export function LogoutButton({ compact = false }: { compact?: boolean }) {
         type="button"
         onClick={() => void handleLogout()}
         className={compact
-          ? 'flex min-h-12 w-full flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 text-text/70 transition-colors hover:bg-red-700/10 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50'
-          : 'flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-text/75 transition-colors hover:bg-red-700/10 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50'}
+          ? `flex min-h-12 w-full flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 text-text/70 transition-colors hover:bg-red-700/10 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${className}`
+          : `flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-text/75 transition-colors hover:bg-red-700/10 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${className}`}
       >
         <LogoutIcon className={compact ? 'h-5 w-5' : 'h-5 w-5 shrink-0'} />
         <span className={compact ? 'text-[10px] font-medium' : ''}>Log out</span>

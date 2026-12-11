@@ -179,9 +179,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         : tokens.layout.forcesOwnContrast
           ? tokens.colors.text
           : isDarkMode ? '#C9D0F5' : '#48534D'
-      const secondarySurface = isDarkMode
-        ? isAdhdTheme ? '#14244E' : '#1A241D'
-        : isAdhdTheme ? '#E8EEFF' : '#E9ECE8'
+      const secondarySurface = tokens.layout.forcesOwnContrast
+        ? tokens.colors.surface
+        : isDarkMode
+          ? isAdhdTheme ? '#14244E' : '#1A241D'
+          : isAdhdTheme ? '#E8EEFF' : '#E9ECE8'
 
       root.setAttribute('data-profile', slug)
       root.setAttribute('data-theme', isAdhdTheme ? 'adhd' : theme)
@@ -211,9 +213,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         '--font-family',
         isAdhdTheme ? "'Lexend', system-ui, sans-serif" : tokens.font.family
       )
+      // Reading-support presets use their own legible face for headings too.
+      // Default, ADHD, hearing and learning profiles keep the brand display face.
+      const usePresetHeadingFont =
+        slug === 'dyslexia' || slug === 'visual_impairment'
       root.style.setProperty(
         '--font-heading',
-        "'Fredoka', system-ui, sans-serif"
+        usePresetHeadingFont ? tokens.font.family : "'Fredoka', system-ui, sans-serif"
       )
       root.style.setProperty('--font-size-multiplier', tokens.font.sizeMultiplier.toString())
       root.style.setProperty('--font-letter-spacing', tokens.font.letterSpacing)

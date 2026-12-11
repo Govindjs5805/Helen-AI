@@ -1,7 +1,6 @@
 import { Link, useLocation } from 'react-router-dom'
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion'
 import { useAuth } from '@/context/AuthContext'
-import { ThemeToggle } from '@/components/ThemeToggle'
 import { LogoutButton } from '@/components/LogoutButton'
 import {
   BookOpen,
@@ -148,15 +147,15 @@ export function Sidebar({ isOpen, onClose }: { isOpen: boolean; onClose: () => v
   return (
     <aside
       className={cn(
-        'group/sidebar fixed inset-y-0 left-0 z-40 w-72 shrink-0 transform border-r border-black/10 bg-surface transition-[width,transform] duration-300 ease-in-out dark:border-white/10 md:w-16 md:group-hover/sidebar:w-72 md:group-focus-within/sidebar:w-72 lg:w-72',
+        'group/sidebar fixed inset-y-0 left-0 z-40 w-64 shrink-0 transform border-r border-black/10 bg-surface transition-[width,transform] duration-300 ease-in-out dark:border-white/10 md:w-16 md:group-hover/sidebar:w-64 md:group-focus-within/sidebar:w-64 lg:w-64',
         isOpen ? 'translate-x-0' : '-translate-x-full',
-        'md:translate-x-0 md:static md:inset-auto'
+        'md:translate-x-0 md:sticky md:inset-y-auto md:left-auto md:top-0 md:h-dvh'
       )}
       aria-label="Main navigation"
     >
       <div className="flex h-full flex-col overflow-hidden">
-        {/* Header */}
-        <div className="flex h-16 items-center justify-between border-b border-black/10 px-4 dark:border-white/10 md:justify-center md:px-2 md:group-hover/sidebar:px-4 lg:justify-center lg:px-4">
+        {/* Sidebar header */}
+        <div className="flex h-12 items-center justify-between px-4 md:justify-center md:px-2 md:group-hover/sidebar:justify-start md:group-hover/sidebar:px-4 lg:justify-start lg:px-4">
           <div className="flex items-center gap-2">
             <img src={`${import.meta.env.BASE_URL}pwa-192x192.png`} alt="" className="h-9 w-9 rounded-lg object-cover" />
             <span className="hidden font-heading text-lg font-semibold text-text md:group-hover/sidebar:block lg:block">Helen AI</span>
@@ -171,7 +170,7 @@ export function Sidebar({ isOpen, onClose }: { isOpen: boolean; onClose: () => v
         </div>
 
         {/* Navigation items */}
-        <nav className="flex-1 overflow-y-auto px-4 py-6 md:px-2 md:group-hover/sidebar:px-4 lg:px-4">
+        <nav className="sidebar-nav flex-1 overflow-y-auto px-4 py-4 md:px-2 md:group-hover/sidebar:px-4 lg:px-4">
           <ul className="space-y-1">
             <AnimatePresence mode="wait">
               {items.map((item, index) => {
@@ -225,24 +224,23 @@ export function Sidebar({ isOpen, onClose }: { isOpen: boolean; onClose: () => v
           </ul>
         </nav>
 
-        {/* User info & theme toggle */}
-        <div className="hidden border-t border-black/10 px-4 py-4 dark:border-white/10 md:group-hover/sidebar:block lg:block">
-          <div className="mb-3 flex items-center gap-3">
-            <div className={`h-9 w-9 rounded-full flex items-center justify-center ${isTeacher ? 'bg-blue-500/15' : 'bg-primary/20'}`}>
-              <span className={`text-sm font-medium ${isTeacher ? 'text-blue-700 dark:text-blue-300' : 'text-primary'}`}>
-                {profile?.full_name?.charAt(0) || profile?.email?.charAt(0) || 'U'}
-              </span>
+        {/* User info */}
+        <div className="hidden px-3 pb-3 md:group-hover/sidebar:block lg:block">
+          <div className="rounded-xl border border-text/10 bg-text/5 p-3">
+            <div className="flex items-center gap-2.5">
+              <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${isTeacher ? 'bg-blue-500/15' : 'bg-primary/20'}`}>
+                <span className={`text-sm font-semibold ${isTeacher ? 'text-blue-700 dark:text-blue-300' : 'text-primary'}`}>
+                  {(profile?.full_name || profile?.email || 'U').charAt(0).toUpperCase()}
+                </span>
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold leading-tight text-text">
+                  {profile?.full_name || profile?.email}
+                </p>
+                <p className="truncate text-xs capitalize leading-tight text-text/60">{role}</p>
+              </div>
             </div>
-            <div className="flex-1 min-w-0">
-              <p className="truncate text-sm font-medium text-text">
-                {profile?.full_name || profile?.email}
-              </p>
-              <p className="text-xs text-text/60 capitalize">{role}</p>
-            </div>
-          </div>
-          <ThemeToggle className="w-full" />
-          <div className="mt-2">
-            <LogoutButton />
+            <LogoutButton className="mt-2.5 justify-center border border-text/15 bg-surface hover:border-red-500/40 hover:bg-red-700/10" />
           </div>
         </div>
       </div>

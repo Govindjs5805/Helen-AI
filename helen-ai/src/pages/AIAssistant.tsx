@@ -5,7 +5,6 @@ import { useTextToSpeech } from '@/hooks/useTextToSpeech'
 import { apiFetch } from '@/services/api'
 import { HelenMascot } from '@/components/adhd/HelenMascot'
 import { AdhdDecorations } from '@/components/adhd/AdhdDecorations'
-import { ThemeToggle } from '@/components/ThemeToggle'
 
 interface Message {
   text: string
@@ -144,7 +143,6 @@ export function AIAssistant() {
           <p className="text-sm font-semibold tracking-wide text-slate-500 dark:text-[#8E9EC5]">
             Ask in your own words.
           </p>
-          <ThemeToggle />
         </header>
 
         {checkInReady && (

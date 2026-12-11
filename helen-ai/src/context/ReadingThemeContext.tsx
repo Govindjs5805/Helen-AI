@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useAuth } from '@/context/AuthContext'
+import { useTheme } from '@/context/ThemeContext'
 import { supabase } from '@/services/supabase'
 import type {
   ReadingAid,
@@ -157,12 +158,43 @@ export function normalizeReadingPreferences(value: unknown): ReadingPreferences 
   }
 }
 
+/**
+ * True once the student has changed any reading preference away from the
+ * defaults. This lets the reading controls take effect even for students who
+ * have not been assigned a specific support profile.
+ */
+export function hasCustomReadingPreferences(preferences: ReadingPreferences): boolean {
+  const defaults = DEFAULT_READING_PREFERENCES
+  return (
+    preferences.severity !== defaults.severity ||
+    preferences.font !== defaults.font ||
+    preferences.text_scale !== defaults.text_scale ||
+    preferences.letter_spacing !== defaults.letter_spacing ||
+    preferences.word_spacing !== defaults.word_spacing ||
+    preferences.line_height !== defaults.line_height ||
+    preferences.paragraph_spacing !== defaults.paragraph_spacing ||
+    preferences.max_line_chars !== defaults.max_line_chars ||
+    preferences.background_tint !== defaults.background_tint ||
+    preferences.text_color !== defaults.text_color ||
+    preferences.reading_aid !== defaults.reading_aid ||
+    preferences.reading_level !== defaults.reading_level ||
+    preferences.density !== defaults.density ||
+    preferences.tts.enabled !== defaults.tts.enabled ||
+    preferences.tts.word_highlight !== defaults.tts.word_highlight ||
+    preferences.tts.rate !== defaults.tts.rate ||
+    preferences.tts.voice !== defaults.tts.voice ||
+    preferences.tts.pause_seconds !== defaults.tts.pause_seconds
+  )
+}
+
 interface ReadingThemeContextValue {
   preferences: ReadingPreferences
   loading: boolean
   error: string
   dyslexiaEnabled: boolean
   adhdEnabled: boolean
+  visualImpairmentEnabled: boolean
+  readingProfileEnabled: boolean
   attentionPreferences: AttentionPreferences
   setPreferences: (preferences: ReadingPreferences) => void
   setAttentionPreferences: (preferences: AttentionPreferences) => void
@@ -176,12 +208,17 @@ const ReadingThemeContext = createContext<ReadingThemeContextValue | undefined>(
 
 export function ReadingThemeProvider({ children }: { children: ReactNode }) {
   const { session } = useAuth()
+  const { activeDisabilityPreset, theme, themeTokens } = useTheme()
+  const visualImpairmentEnabled = activeDisabilityPreset === 'visual_impairment'
+  const baseFontMultiplier = themeTokens.font.sizeMultiplier || 1
   const [preferences, setPreferencesState] = useState(DEFAULT_READING_PREFERENCES)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [dyslexiaEnabled, setDyslexiaEnabled] = useState(false)
   const [adhdEnabled, setAdhdEnabled] = useState(false)
   const [attentionPreferences, setAttentionPreferencesState] = useState(DEFAULT_ATTENTION_PREFERENCES)
+  const readingProfileEnabled =
+    dyslexiaEnabled || visualImpairmentEnabled || hasCustomReadingPreferences(preferences)
 
   useEffect(() => {
     let cancelled = false
@@ -230,12 +267,14 @@ export function ReadingThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const root = document.documentElement
-    const isDark = root.classList.contains('dark')
+    const isDark = theme === 'dark'
     const colors = TINTS[preferences.background_tint]
 
-    root.dataset.readingProfile = dyslexiaEnabled ? 'true' : 'false'
+    root.dataset.readingProfile = readingProfileEnabled ? 'true' : 'false'
     root.style.setProperty('--reading-font', FONTS[preferences.font])
-    root.style.setProperty('--reading-scale', `${preferences.text_scale / 100}`)
+    // The preset already scales the root font size. Divide it out so the
+    // reading-size control is relative to the preset rather than compounded.
+    root.style.setProperty('--reading-scale', `${(preferences.text_scale / 100) / baseFontMultiplier}`)
     root.style.setProperty('--reading-letter-spacing', `${preferences.letter_spacing}em`)
     root.style.setProperty('--reading-word-spacing', `${preferences.word_spacing}em`)
     root.style.setProperty('--reading-line-height', `${preferences.line_height}`)
@@ -250,7 +289,7 @@ export function ReadingThemeProvider({ children }: { children: ReactNode }) {
     root.dataset.attentionSupport = adhdEnabled ? 'true' : 'false'
     root.dataset.quietUi = adhdEnabled && attentionPreferences.quiet_ui ? 'true' : 'false'
     root.dataset.attentionMotion = adhdEnabled && attentionPreferences.motion === 'reduced' ? 'reduced' : 'normal'
-  }, [preferences, dyslexiaEnabled, adhdEnabled, attentionPreferences])
+  }, [preferences, theme, dyslexiaEnabled, adhdEnabled, visualImpairmentEnabled, readingProfileEnabled, baseFontMultiplier, attentionPreferences])
 
   const setPreferences = useCallback((value: ReadingPreferences) => {
     setPreferencesState(normalizeReadingPreferences(value))
@@ -303,13 +342,15 @@ export function ReadingThemeProvider({ children }: { children: ReactNode }) {
     setPreferences,
     dyslexiaEnabled,
     adhdEnabled,
+    visualImpairmentEnabled,
+    readingProfileEnabled,
     attentionPreferences,
     setAttentionPreferences,
     setDyslexiaEnabled: updateDyslexiaEnabled,
     setAdhdEnabled: updateAdhdEnabled,
     savePreferences,
     saveAttentionPreferences,
-  }), [preferences, loading, error, setPreferences, dyslexiaEnabled, adhdEnabled, attentionPreferences, setAttentionPreferences, updateDyslexiaEnabled, updateAdhdEnabled, savePreferences, saveAttentionPreferences])
+  }), [preferences, loading, error, setPreferences, dyslexiaEnabled, adhdEnabled, visualImpairmentEnabled, readingProfileEnabled, attentionPreferences, setAttentionPreferences, updateDyslexiaEnabled, updateAdhdEnabled, savePreferences, saveAttentionPreferences])
 
   return (
     <ReadingThemeContext.Provider value={contextValue}>

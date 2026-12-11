@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { Sidebar } from './Sidebar'
 import { MobileBottomNav } from './MobileBottomNav'
+import { ThemeToggle } from '@/components/ThemeToggle'
 import { useReadingTheme } from '@/context/ReadingThemeContext'
 import { QuickThoughtCapture } from '@/components/QuickThoughtCapture'
 
@@ -44,9 +45,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Page content */}
       <div className="flex min-w-0 flex-1 flex-col">
+        {!focusMode && (
+          <div className="shell-topbar sticky top-0 z-20 flex h-12 items-center justify-between bg-background/85 px-4 backdrop-blur-md sm:px-6 md:px-8">
+            <Link to="/dashboard" aria-label="Helen AI home" className="flex items-center md:hidden">
+              <img
+                src={`${import.meta.env.BASE_URL}pwa-192x192.png`}
+                alt=""
+                className="h-8 w-8 rounded-lg object-cover"
+              />
+            </Link>
+            <ThemeToggle size="sm" className="shell-toggle ml-auto" />
+          </div>
+        )}
         <main className={focusMode
           ? 'min-w-0 flex-1 px-4 py-3'
-          : 'min-w-0 flex-1 px-4 py-6 pb-[calc(5rem+env(safe-area-inset-bottom)+5rem)] sm:px-6 md:px-8 md:pb-24'}>
+          : 'min-w-0 flex-1 px-4 py-6 pb-[calc(5rem+env(safe-area-inset-bottom))] sm:px-6 md:px-8 md:pb-24'}>
           {children}
         </main>
       </div>

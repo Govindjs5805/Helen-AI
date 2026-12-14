@@ -222,3 +222,30 @@ export function speakMath(input: string): string {
     .replace(/\s+([,.;:!?])/g, '$1')
     .trim()
 }
+
+const READ_ALONG_RANGE_PATTERN = /^\d+(?:\.\d+)?\s*-\s*\d+(?:\.\d+)?$/
+const READ_ALONG_NUMBER_PATTERN =
+  /^[+-]?(?:\d[\d,]*(?:\.\d*)?|\.\d+)(?:[%°!]|[²³])?$/
+const READ_ALONG_NUMBER_LETTER_PATTERN = /^\d+(?:\.\d+)?[a-zA-Z][²³]?$/
+const READ_ALONG_SYMBOL_PATTERN = /[=+*/^<>%×÷·−≤≥≠≈√±°∞²³½¼¾⅓⅔]/
+
+/**
+ * True when a token is best treated as one maths token for read-along
+ * highlighting. Ordinary words, dates, phone numbers, hyphenated words, and
+ * simple number ranges such as "3-5" return false.
+ */
+export function isMathToken(token: string): boolean {
+  const trimmed = token.trim()
+  if (!trimmed || READ_ALONG_RANGE_PATTERN.test(trimmed)) return false
+  if (!looksLikeMath(trimmed)) return false
+  return (
+    READ_ALONG_NUMBER_PATTERN.test(trimmed) ||
+    READ_ALONG_NUMBER_LETTER_PATTERN.test(trimmed) ||
+    READ_ALONG_SYMBOL_PATTERN.test(trimmed)
+  )
+}
+
+/** Spoken form for a single maths token, used by the read-along builder. */
+export function speakMathToken(token: string): string {
+  return speakMath(token)
+}

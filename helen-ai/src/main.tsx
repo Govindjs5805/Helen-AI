@@ -4,6 +4,8 @@ import { BrowserRouter } from 'react-router-dom'
 import { ThemeProvider } from './context/ThemeContext'
 import { AuthProvider } from './context/AuthContext'
 import { ReadingThemeProvider } from './context/ReadingThemeContext'
+import { SpeechPlayerProvider } from '@/components/voice/SpeechPlayerContext'
+import { SpeechMiniPlayer } from '@/components/voice/SpeechMiniPlayer'
 import App from './App'
 import './index.css'
 import '@fontsource/atkinson-hyperlegible/400.css'
@@ -25,7 +27,10 @@ ReactDOM.createRoot(document.getElementById('app')!).render(
       <ThemeProvider>
         <AuthProvider>
           <ReadingThemeProvider>
-            <App />
+            <SpeechPlayerProvider>
+              <App />
+              <SpeechMiniPlayer />
+            </SpeechPlayerProvider>
           </ReadingThemeProvider>
         </AuthProvider>
       </ThemeProvider>

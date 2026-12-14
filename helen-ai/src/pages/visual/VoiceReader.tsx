@@ -1,32 +1,97 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { useReadingTheme } from '@/context/ReadingThemeContext'
-import { useTextToSpeech } from '@/hooks/useTextToSpeech'
+import { useSpeechPlayer } from '@/components/voice/SpeechPlayerContext'
+import { ReadAlongSection } from '@/components/voice/ReadAlongSection'
+import { SpotlightPanel } from '@/components/voice/SpotlightPanel'
+import { SpotlightSettingsPanel } from '@/components/voice/SpotlightSettingsPanel'
+import {
+  buildSentenceModels,
+  useSpotlightSync,
+} from '@/components/voice/useSpotlightSync'
+import { useForcedContrast } from '@/components/voice/useForcedContrast'
+import {
+  loadSpotlightSettings,
+  saveSpotlightSettings,
+} from '@/components/voice/spotlightSettings'
 
 function splitSentences(text: string): string[] {
-  return text.match(/[^.!?]+[.!?]+["')\]]*|[^.!?]+$/g)?.map(part => part.trim()).filter(Boolean) ?? []
+  // Keep decimal points and version numbers inside one sentence.
+  const protectedText = text.replace(/(\d)\.(?=\d)/g, '$1\uE000')
+  return (
+    protectedText
+      .match(/[^.!?]+[.!?]+["')\]]*|[^.!?]+$/g)
+      ?.map(part => part.replace(/\uE000/g, '.').trim())
+      .filter(Boolean) ?? []
+  )
 }
 
 const MAX_TEXT_LENGTH = 200_000
+const TEXT_INPUT_TYPES = new Set([
+  'text',
+  'search',
+  'url',
+  'tel',
+  'email',
+  'password',
+  'number',
+  'date',
+  'datetime-local',
+  'month',
+  'time',
+  'week',
+])
 
 export function VoiceReader() {
   const { preferences } = useReadingTheme()
-  const [text, setText] = useState('')
-  const [rate, setRate] = useState(preferences.tts.rate)
-  const [voice, setVoice] = useState(preferences.tts.voice)
+  const speech = useSpeechPlayer()
+  const restored = speech.session
+  const [text, setText] = useState(() => restored?.sourceText ?? '')
+  const [rate, setRate] = useState(() => restored?.rate ?? preferences.tts.rate)
+  const [voice, setVoice] = useState(() => restored?.voice ?? preferences.tts.voice)
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([])
-  const [startIndex, setStartIndex] = useState(0)
+  const [startIndex, setStartIndex] = useState(() => restored?.startIndex ?? 0)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
+  const [settings, setSettings] = useState(loadSpotlightSettings)
+  const [playback, setPlayback] = useState<{
+    sentenceIndexes: number[]
+    offsets: number[]
+  }>(() =>
+    restored
+      ? { sentenceIndexes: restored.sentenceIndexes, offsets: restored.offsets }
+      : { sentenceIndexes: [], offsets: [] }
+  )
   const fileInput = useRef<HTMLInputElement>(null)
+  const readAloudRef = useRef<HTMLButtonElement>(null)
+  const forcedContrast = useForcedContrast()
 
-  const speech = useTextToSpeech({
-    rate,
-    voice,
-    pauseSeconds: preferences.tts.pause_seconds,
-  })
   const sentences = useMemo(() => splitSentences(text), [text])
-  const currentIndex = speech.activeSegment >= 0 ? startIndex + speech.activeSegment : -1
-  const currentSentence = currentIndex >= 0 ? sentences[currentIndex] : ''
+  const sentenceModels = useMemo(
+    () => buildSentenceModels(sentences, settings.groupSize),
+    [sentences, settings.groupSize]
+  )
+  const spotlight = useSpotlightSync({
+    models: sentenceModels,
+    segmentSentenceIndexes: playback.sentenceIndexes,
+    segmentOffsets: playback.offsets,
+    activeSegment: speech.activeSegment,
+    activeCharacter: speech.activeCharacter,
+    isSpeaking: speech.isSpeaking,
+    isPaused: speech.isPaused,
+    rate,
+  })
+  const currentIndex =
+    speech.activeSegment >= 0
+      ? playback.sentenceIndexes[speech.activeSegment] ?? startIndex + speech.activeSegment
+      : -1
+  const currentSentence = currentIndex >= 0 ? sentences[currentIndex] ?? '' : ''
+  const activeSentenceText = spotlight.active
+    ? sentences[spotlight.active.sentenceIndex] ?? ''
+    : currentSentence
+  const showSpotlight =
+    settings.zoomEnabled &&
+    Boolean(text.trim()) &&
+    (speech.isSpeaking || speech.isPaused)
   const wordCount = text.trim() ? text.trim().split(/\s+/).length : 0
   const shownSentences = sentences.length > 400 ? sentences.slice(0, 400) : sentences
 
@@ -43,7 +108,27 @@ export function VoiceReader() {
     return () => window.speechSynthesis.removeEventListener('voiceschanged', updateVoices)
   }, [])
 
-  useEffect(() => () => speech.stop(), [speech.stop])
+  useEffect(() => {
+    saveSpotlightSettings(settings)
+  }, [settings])
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing) return
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      if (event.key !== 'z' && event.key !== 'Z') return
+      const target = event.target
+      if (target instanceof HTMLElement) {
+        if (target.isContentEditable) return
+        if (target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') return
+        if (target instanceof HTMLInputElement && TEXT_INPUT_TYPES.has(target.type)) return
+      }
+      event.preventDefault()
+      setSettings(current => ({ ...current, zoomEnabled: !current.zoomEnabled }))
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   useEffect(() => {
     if (currentIndex < 0) {
@@ -54,21 +139,57 @@ export function VoiceReader() {
   }, [currentIndex, sentences.length])
 
   function changeText(value: string) {
-    speech.stop()
+    speech.clear()
     setStartIndex(0)
+    setPlayback({ sentenceIndexes: [], offsets: [] })
     setText(value)
     setError('')
   }
 
-  function playFrom(index: number) {
-    if (!sentences.length) return
-    const next = Math.max(0, Math.min(sentences.length - 1, index))
-    setStartIndex(next)
-    speech.speakSegments(sentences.slice(next), { rate, voice })
+  function playFrom(index: number, tokenIndex?: number) {
+    if (!sentenceModels.length) return
+    const next = Math.max(0, Math.min(sentenceModels.length - 1, index))
+    const models = sentenceModels.slice(next)
+    const segments = models.map(model => model.spoken)
+    const offsets = models.map(() => 0)
+
+    if (tokenIndex !== undefined) {
+      const token = sentenceModels[next].tokens.find(item => item.tokenIndex === tokenIndex)
+      if (token) {
+        offsets[0] = token.spokenStart
+        segments[0] = sentenceModels[next].spoken.slice(token.spokenStart)
+      }
+    }
+
+    const playable = models
+      .map((model, position) => ({
+        sentenceIndex: model.index,
+        spoken: segments[position],
+        offset: offsets[position],
+      }))
+      .filter(item => item.spoken.trim())
+
+    if (!playable.length) return
+    setStartIndex(playable[0].sentenceIndex)
+    setPlayback({
+      sentenceIndexes: playable.map(item => item.sentenceIndex),
+      offsets: playable.map(item => item.offset),
+    })
+    speech.play({
+      segments: playable.map(item => item.spoken),
+      sentenceIndexes: playable.map(item => item.sentenceIndex),
+      offsets: playable.map(item => item.offset),
+      sentences,
+      sourceText: text,
+      startIndex: playable[0].sentenceIndex,
+      rate,
+      voice,
+      pauseSeconds: preferences.tts.pause_seconds,
+    })
   }
 
   function toggleSpeech() {
-    if (!sentences.length) return
+    if (!sentenceModels.length) return
     if (speech.isSpeaking && !speech.isPaused) {
       speech.pause()
       return
@@ -77,12 +198,13 @@ export function VoiceReader() {
       speech.resume()
       return
     }
-    playFrom(startIndex < sentences.length ? startIndex : 0)
+    playFrom(startIndex < sentenceModels.length ? startIndex : 0)
   }
 
   function stop() {
     speech.stop()
     setStartIndex(0)
+    setPlayback({ sentenceIndexes: [], offsets: [] })
     setStatus('')
   }
 
@@ -127,9 +249,11 @@ export function VoiceReader() {
 
   return (
     <section className="mx-auto w-full max-w-4xl space-y-6 text-text">
-      <header className="space-y-2">
+      <header className="space-y-2 overflow-visible pb-1">
         <p className="text-xs font-bold uppercase tracking-[0.16em] text-muted">Visual support</p>
-        <h1 className="font-heading text-3xl font-bold sm:text-4xl">Voice reader</h1>
+        <h1 className="overflow-visible pb-1 font-heading text-3xl font-bold leading-tight sm:text-4xl">
+          Voice reader
+        </h1>
         <p className="max-w-2xl text-base text-muted">
           Paste text or open a plain-text file, then listen one sentence at a time. Nothing is sent
           to a server.
@@ -236,6 +360,7 @@ export function VoiceReader() {
 
           <div className="flex flex-wrap gap-3">
             <button
+              ref={readAloudRef}
               type="button"
               onClick={toggleSpeech}
               disabled={!sentences.length}
@@ -276,6 +401,47 @@ export function VoiceReader() {
             </div>
           )}
         </div>
+      )}
+
+      {!speech.supported && sentences.length > 0 && (
+        <p className="rounded-xl border border-text/25 bg-surface p-4 text-base text-muted">
+          The read-along text below is still available, but the zoom panel needs read-aloud
+          support.
+        </p>
+      )}
+
+      <SpotlightSettingsPanel
+        settings={settings}
+        font={preferences.font}
+        forcedContrast={forcedContrast}
+        onChange={setSettings}
+      />
+
+      {showSpotlight && (
+        <SpotlightPanel
+          active={spotlight.active}
+          sentenceText={activeSentenceText}
+          settings={settings}
+          forcedContrast={forcedContrast}
+          approximate={spotlight.approximate}
+          isPaused={speech.isPaused}
+          onPause={speech.pause}
+          onResume={speech.resume}
+          onStop={() => {
+            stop()
+            readAloudRef.current?.focus({ preventScroll: true })
+          }}
+        />
+      )}
+
+      {sentenceModels.length > 0 && (
+        <ReadAlongSection
+          models={sentenceModels}
+          active={spotlight.active}
+          settings={settings}
+          forcedContrast={forcedContrast}
+          onStartFromWord={speech.supported ? playFrom : undefined}
+        />
       )}
 
       {sentences.length > 0 && (

@@ -30,9 +30,9 @@ export const STUDENT_FEATURES: readonly StudentFeature[] = [
   {
     id: 'voice-reader',
     path: '/voice-reader',
-    label: 'Voice reader',
-    shortLabel: 'Reader',
-    description: 'Listen to pasted text or a plain-text file, one sentence at a time.',
+    label: 'Read along',
+    shortLabel: 'Read',
+    description: 'Listen to pasted text or a plain-text file with enlarged highlighted words.',
     needs: ['visual_impairment'],
     icon: Volume2,
   },

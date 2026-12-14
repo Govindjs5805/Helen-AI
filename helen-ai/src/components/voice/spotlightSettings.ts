@@ -118,6 +118,25 @@ export function paletteFor(
   }
 }
 
+/**
+ * The zoom panel is a dedicated reading surface. When the theme forces its own
+ * contrast, the rest of the page keeps theme colours, but the panel switches
+ * to a fixed black-on-yellow pair so enlarged words stay clearly legible.
+ */
+export function spotlightPanelPalette(
+  settings: SpotlightSettings,
+  forcedContrast: boolean
+): SpotlightPalette {
+  if (forcedContrast) {
+    return {
+      name: 'Black on yellow (high contrast)',
+      foreground: '#000000',
+      background: '#FFEB3B',
+    }
+  }
+  return paletteFor(settings, false)
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }

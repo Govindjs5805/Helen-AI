@@ -2,7 +2,7 @@ import { useLocation } from 'react-router-dom'
 import { useSpeechPlayer } from './SpeechPlayerContext'
 
 /**
- * A small fixed player shown on every page except the voice reader itself, so
+ * A small fixed player shown on every page except the read-along page itself, so
  * read-aloud keeps working and stays stoppable after navigating away.
  */
 export function SpeechMiniPlayer() {

@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import { paletteFor, type SpotlightSettings } from './spotlightSettings'
+import { spotlightPanelPalette, type SpotlightSettings } from './spotlightSettings'
 import type { SpotlightTarget } from './useSpotlightSync'
 
 interface SpotlightPanelProps {
@@ -33,14 +33,19 @@ export function SpotlightPanel({
   onStop,
 }: SpotlightPanelProps) {
   if (!settings.zoomEnabled) return null
-  const palette = paletteFor(settings, forcedContrast)
+  const palette = spotlightPanelPalette(settings, forcedContrast)
   const groupText = active?.group.text ?? ''
   const scale = fitScale(groupText, settings.zoomScale)
-  const panelStyle: CSSProperties = {
+  const panelStyle = {
     backgroundColor: palette.background,
     color: palette.foreground,
     borderColor: palette.foreground,
-  }
+    // Forced-contrast CSS sets `color: var(--color-text) !important` on every
+    // element. Scoping the variable to the panel keeps the panel text readable
+    // on its own high-contrast background.
+    '--color-text': palette.foreground,
+    '--color-surface': palette.background,
+  } as CSSProperties
   const groupStyle: CSSProperties = {
     fontFamily: 'var(--reading-font)',
     fontSize: `${scale}rem`,

@@ -30,7 +30,7 @@ describe('student feature registry', () => {
   })
 
   it('resolves a feature from its path', () => {
-    expect(featureForPath('/voice-reader')?.label).toBe('Voice reader')
+    expect(featureForPath('/voice-reader')?.label).toBe('Read along')
     expect(featureForPath('/dashboard')).toBeUndefined()
   })
 })

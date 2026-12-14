@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import type { ReadingFont } from '@/types'
 import type { GroupSize } from '@/services/readAlong'
 import {
@@ -5,8 +6,8 @@ import {
   DEFAULT_SPOTLIGHT_SETTINGS,
   FONT_LABELS,
   GROUP_SIZE_LABELS,
-  paletteFor,
   presetContrast,
+  spotlightPanelPalette,
   type SpotlightSettings,
 } from './spotlightSettings'
 
@@ -45,7 +46,7 @@ export function SpotlightSettingsPanel({
   forcedContrast,
   onChange,
 }: SpotlightSettingsPanelProps) {
-  const palette = paletteFor(settings, forcedContrast)
+  const palette = spotlightPanelPalette(settings, forcedContrast)
   const update = (patch: Partial<SpotlightSettings>) =>
     onChange({ ...settings, ...patch })
 
@@ -154,8 +155,9 @@ export function SpotlightSettingsPanel({
         <legend className="text-base font-semibold text-text">Colour preset</legend>
         {forcedContrast && (
           <p role="note" className="mt-2 rounded-xl border border-text/25 bg-background p-3 text-sm text-text">
-            Your theme forces its own contrast. The spotlight uses the theme text and surface
-            colours, so the colour presets are turned off.
+            Your theme forces its own contrast. The zoom panel uses high-contrast black text on a
+            yellow background, and inline highlighting uses the theme colours, so the colour
+            presets are turned off.
           </p>
         )}
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
@@ -204,7 +206,9 @@ export function SpotlightSettingsPanel({
               backgroundColor: palette.background,
               color: palette.foreground,
               borderColor: palette.foreground,
-            }}
+              '--color-text': palette.foreground,
+              '--color-surface': palette.background,
+            } as CSSProperties}
           >
             <p className="text-xs font-semibold uppercase tracking-wide opacity-75">
               {palette.name}

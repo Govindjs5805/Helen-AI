@@ -252,7 +252,7 @@ export function VoiceReader() {
       <header className="space-y-2 overflow-visible pb-1">
         <p className="text-xs font-bold uppercase tracking-[0.16em] text-muted">Visual support</p>
         <h1 className="overflow-visible pb-1 font-heading text-3xl font-bold leading-tight sm:text-4xl">
-          Voice reader
+          Read along
         </h1>
         <p className="max-w-2xl text-base text-muted">
           Paste text or open a plain-text file, then listen one sentence at a time. Nothing is sent

@@ -102,7 +102,7 @@ function FormInput({
           aria-describedby={hasError ? `${id}-error` : undefined}
           className={[
             'h-[3.25rem] w-full rounded-2xl border bg-[#F8FBFF] px-4 text-sm text-[#030E50] shadow-[inset_0_1px_2px_rgba(3,14,80,0.03)] transition-all placeholder:text-[#63709A]/60 dark:bg-[#132653] dark:text-[#EEF3FF] dark:placeholder:text-[#C3D7FC]/45',
-            'focus-visible:border-[#2875FB] focus-visible:bg-white focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#2875FB]/15 focus-visible:shadow-[0_8px_20px_rgba(40,117,251,0.08)]',
+            'focus-visible:border-[#2875FB] focus-visible:bg-white dark:focus-visible:bg-[#132653] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#2875FB]/15 focus-visible:shadow-[0_8px_20px_rgba(40,117,251,0.08)]',
             isPassword ? 'pr-12' : '',
             hasError
               ? 'border-red-500/70 focus-visible:ring-red-500/20'

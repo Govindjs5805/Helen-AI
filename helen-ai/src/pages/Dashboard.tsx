@@ -10,7 +10,6 @@ import { attentionRequest } from '@/services/attentionApi'
 import type { StudentProfile } from '@/types'
 import { AdminAttentionMetrics, ParentAttentionView } from '@/components/AttentionSharingViews'
 import { AdhdHome } from '@/components/adhd/AdhdHome'
-import { LogoutButton } from '@/components/LogoutButton'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { activityRepo } from '@/db/repositories/activityRepo'
 
@@ -394,10 +393,6 @@ export function Dashboard() {
           <div className="mt-8">
             {profile?.role === 'parent' ? <ParentAttentionView /> : profile?.role === 'admin' ? <AdminAttentionMetrics /> : null}
           </div>
-<<<<<<< HEAD
-          <div className="mt-10 max-w-xs"><LogoutButton /></div>
-=======
->>>>>>> dbd9021e26f276e6789aa3cafcfafd2617b2d79f
       </main>
     )
   }
@@ -439,11 +434,6 @@ export function Dashboard() {
             <ContinueSection />
           </section>
         )}
-<<<<<<< HEAD
-
-        <div className="mt-10 max-w-xs"><LogoutButton /></div>
-=======
->>>>>>> dbd9021e26f276e6789aa3cafcfafd2617b2d79f
     </main>
   )
 }

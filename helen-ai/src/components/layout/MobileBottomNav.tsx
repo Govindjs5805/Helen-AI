@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
+import { useAccessibilityProfile } from '@/hooks/useAccessibilityProfile'
+import { featuresFor } from '@/features'
 import { LogoutButton } from '@/components/LogoutButton'
 import { BookOpen, Timer } from 'lucide-react'
 
@@ -138,8 +140,19 @@ export function MobileBottomNav({ maxVisible = 4 }: { maxVisible?: number }) {
   const { profile } = useAuth()
   const location = useLocation()
   const [moreOpen, setMoreOpen] = useState(false)
+  const { needs } = useAccessibilityProfile(profile?.role === 'student' ? profile.id : undefined)
   const role = profile?.role || 'student'
-  const items = NAV_ITEMS[role as keyof typeof NAV_ITEMS] || NAV_ITEMS.student
+  const featureItems = role === 'student'
+    ? featuresFor(needs.map(need => need.need_type)).map(feature => ({
+        href: feature.path,
+        label: feature.shortLabel,
+        icon: feature.icon,
+      }))
+    : []
+  const baseItems = NAV_ITEMS[role as keyof typeof NAV_ITEMS] || NAV_ITEMS.student
+  const items = role === 'student'
+    ? [...baseItems.slice(0, 3), ...featureItems, ...baseItems.slice(3)]
+    : baseItems
 
   // On phones the sidebar footer is hidden, so teachers need a visible More
   // menu for their profile, theme toggle, and logout action.

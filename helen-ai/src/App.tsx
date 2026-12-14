@@ -24,6 +24,10 @@ import { ReadingSettings } from '@/pages/ReadingSettings'
 import { HomeworkHelp } from '@/pages/HomeworkHelp'
 import { FocusMode } from '@/pages/FocusMode'
 import { Planner } from '@/pages/Planner'
+import { RequireNeed } from '@/components/RequireNeed'
+import { DescribeImage } from '@/pages/visual/DescribeImage'
+import { VoiceReader } from '@/pages/visual/VoiceReader'
+import { MathSpeech } from '@/pages/visual/MathSpeech'
 
 function RootRedirect() {
   const { session, profile, loading } = useAuth()
@@ -135,6 +139,42 @@ export default function App() {
             <AppShell>
               <ReadingSettings />
             </AppShell>
+          </OnboardingGuard>
+        }
+      />
+      <Route
+        path="/describe-image"
+        element={
+          <OnboardingGuard>
+            <RequireNeed need="visual_impairment">
+              <AppShell>
+                <DescribeImage />
+              </AppShell>
+            </RequireNeed>
+          </OnboardingGuard>
+        }
+      />
+      <Route
+        path="/voice-reader"
+        element={
+          <OnboardingGuard>
+            <RequireNeed need="visual_impairment">
+              <AppShell>
+                <VoiceReader />
+              </AppShell>
+            </RequireNeed>
+          </OnboardingGuard>
+        }
+      />
+      <Route
+        path="/math-speech"
+        element={
+          <OnboardingGuard>
+            <RequireNeed need="visual_impairment">
+              <AppShell>
+                <MathSpeech />
+              </AppShell>
+            </RequireNeed>
           </OnboardingGuard>
         }
       />

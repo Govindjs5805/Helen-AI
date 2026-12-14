@@ -1,6 +1,8 @@
 import { Link, useLocation } from 'react-router-dom'
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion'
 import { useAuth } from '@/context/AuthContext'
+import { useAccessibilityProfile } from '@/hooks/useAccessibilityProfile'
+import { featuresFor } from '@/features'
 import { LogoutButton } from '@/components/LogoutButton'
 import {
   BookOpen,
@@ -136,8 +138,19 @@ export function Sidebar({ isOpen, onClose }: { isOpen: boolean; onClose: () => v
   const { profile } = useAuth()
   const location = useLocation()
   const prefersReducedMotion = useReducedMotion()
+  const { needs } = useAccessibilityProfile(profile?.role === 'student' ? profile.id : undefined)
   const role = profile?.role || 'student'
-  const items = NAV_ITEMS[role as keyof typeof NAV_ITEMS] || NAV_ITEMS.student
+  const featureItems = role === 'student'
+    ? featuresFor(needs.map(need => need.need_type)).map(feature => ({
+        href: feature.path,
+        label: feature.label,
+        icon: feature.icon,
+      }))
+    : []
+  const baseItems = NAV_ITEMS[role as keyof typeof NAV_ITEMS] || NAV_ITEMS.student
+  const items = role === 'student'
+    ? [...baseItems.slice(0, 3), ...featureItems, ...baseItems.slice(3)]
+    : baseItems
   const isTeacher = role === 'teacher'
 
   const handleLinkClick = () => {

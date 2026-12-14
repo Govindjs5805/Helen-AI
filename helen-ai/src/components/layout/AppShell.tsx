@@ -5,7 +5,6 @@ import { MobileBottomNav } from './MobileBottomNav'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { useReadingTheme } from '@/context/ReadingThemeContext'
 import { QuickThoughtCapture } from '@/components/QuickThoughtCapture'
-import { ConnectionBadge } from '@/components/layout/ConnectionBadge'
 import { ServiceWorkerUpdatePrompt } from '@/components/ServiceWorkerUpdatePrompt'
 import { useAuth } from '@/context/AuthContext'
 import { startSyncEngine, stopSyncEngine } from '@/sync/syncEngine'
@@ -58,9 +57,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Page content */}
       <div className="flex min-w-0 flex-1 flex-col">
-<<<<<<< HEAD
-        <ConnectionBadge />
-=======
         {!focusMode && (
           <div className="shell-topbar sticky top-0 z-20 flex h-12 items-center justify-between bg-background/85 px-4 backdrop-blur-md sm:px-6 md:px-8">
             <Link to="/dashboard" aria-label="Helen AI home" className="flex items-center md:hidden">
@@ -73,7 +69,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <ThemeToggle size="sm" className="shell-toggle ml-auto" />
           </div>
         )}
->>>>>>> dbd9021e26f276e6789aa3cafcfafd2617b2d79f
         <main className={focusMode
           ? 'min-w-0 flex-1 px-4 py-3'
           : 'min-w-0 flex-1 px-4 py-6 pb-[calc(5rem+env(safe-area-inset-bottom))] sm:px-6 md:px-8 md:pb-24'}>

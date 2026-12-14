@@ -1,10 +1,6 @@
 import { useState } from 'react'
 import { LogoutConfirmation } from '@/components/LogoutConfirmation'
 
-<<<<<<< HEAD
-export function LogoutButton({ compact = false }: { compact?: boolean }) {
-  const [confirmationOpen, setConfirmationOpen] = useState(false)
-=======
 export function LogoutButton({
   compact = false,
   className = '',
@@ -12,15 +8,7 @@ export function LogoutButton({
   compact?: boolean
   className?: string
 }) {
-  const { logout } = useAuth()
-  const [error, setError] = useState('')
-
-  async function handleLogout() {
-    setError('')
-    const result = await logout()
-    if (result.error) setError('Could not log out. Please try again.')
-  }
->>>>>>> dbd9021e26f276e6789aa3cafcfafd2617b2d79f
+  const [confirmationOpen, setConfirmationOpen] = useState(false)
 
   return (
     <div className={compact ? 'min-w-0' : 'w-full'}>

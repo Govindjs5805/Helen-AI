@@ -34,6 +34,7 @@ Set `VITE_DOCUMENT_API_URL` in the frontend `.env` only when the API is hosted a
 - `POST /ai/simplify-text` accepts JSON with `text`, `reading_level`, `preserve_terms`, `max_sentence_length`, and `output_type`; it stores the source and result as a private document.
 - `POST /ai/quiz` accepts JSON with `topic`, optional `source_text`, and optional `question_count` (3–10); it returns validated multiple-choice questions adapted to the student's primary accessibility need.
 - `POST /ai/tutor` accepts a question, optional conversation history, reading level, and a follow-up action.
+- `POST /ai/describe-image` accepts multipart `file`, `mode` (`overview`, `detailed`, or `text`), and `detail` (`brief`, `standard`, or `detailed`). It is limited to students with a `visual_impairment` accessibility need, accepts PNG/JPEG/WebP up to 4 MB, returns structured `summary`, `details`, `visible_text`, and `uncertainty`, and never stores the image. Set `GEMINI_VISION_MODEL` only when the vision model should differ from `GEMINI_MODEL`.
 - `GET /documents` and `GET /documents/{id}` return only the signed-in student's own documents.
 - `/attention/focus-sessions` creates, lists, and updates the signed-in student's focus sessions; `POST /attention/focus-sessions/{id}/events` records breaks, interruptions, and stuck moments.
 - `/attention/tasks` lists private checklists; `POST /attention/tasks/breakdown` generates and validates ordered task steps before saving.

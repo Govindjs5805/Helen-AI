@@ -25,10 +25,12 @@ export interface AccessibilityProfile {
 export function useAccessibilityProfile(studentId: string | undefined): AccessibilityProfile {
   const [needs, setNeeds] = useState<AccessibilityNeed[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadedStudentId, setLoadedStudentId] = useState<string | undefined>(undefined)
   // Fetch needs whenever studentId changes
   useEffect(() => {
     if (!studentId) {
       setNeeds([])
+      setLoadedStudentId(undefined)
       setLoading(false)
       return
     }
@@ -43,6 +45,7 @@ export function useAccessibilityProfile(studentId: string | undefined): Accessib
       .then(({ data }) => {
         if (cancelled) return
         setNeeds(data as AccessibilityNeed[] ?? [])
+        setLoadedStudentId(studentId)
         setLoading(false)
       })
 
@@ -55,7 +58,10 @@ export function useAccessibilityProfile(studentId: string | undefined): Accessib
 
   return {
     needs,
-    loading,
+    // Treat a newly available student ID as loading until its needs arrive.
+    // Without this, a direct visit to a gated route could redirect before the
+    // first fetch even starts.
+    loading: loading || (studentId !== undefined && loadedStudentId !== studentId),
     has,
     dyslexia: has('dyslexia'),
     adhd: has('adhd'),

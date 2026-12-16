@@ -1,14 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
+import { MathCheckPanel } from '@/components/maths/MathCheckPanel'
 import { useReadingTheme } from '@/context/ReadingThemeContext'
 import { useTextToSpeech } from '@/hooks/useTextToSpeech'
+import { checkMath } from '@/services/mathCheck'
+import { describeMathCheck } from '@/services/mathCheckResult'
 import { hasMathSymbols, looksLikeMath, speakMath } from '@/services/mathSpeech'
 
 const EXAMPLES = [
   '3/4 + 0.5 = 1.25',
+  '12 × 8 =',
   '2^3 ≤ 10',
-  'Area = πr²',
+  '50% of 80',
+  '5! = 120',
   'x² + y² = z²',
-  'Call 555-1234 on 2024-12-14',
 ]
 
 export function MathSpeech() {
@@ -21,8 +25,11 @@ export function MathSpeech() {
   const [input, setInput] = useState('')
   const [message, setMessage] = useState('')
   const spoken = useMemo(() => speakMath(input), [input])
+  const check = useMemo(() => checkMath(input), [input])
+  const view = useMemo(() => describeMathCheck(input, check), [input, check])
   const detected = looksLikeMath(input)
   const symbols = hasMathSymbols(input)
+  const showCheck = view !== null && (check?.kind !== 'unsupported' || symbols)
 
   useEffect(() => () => speech.stop(), [speech.stop])
 
@@ -35,6 +42,14 @@ export function MathSpeech() {
   function readAloud() {
     if (!spoken) return
     speech.speakSegments([spoken], { rate: preferences.tts.rate, voice: preferences.tts.voice })
+  }
+
+  function readResult() {
+    if (!view) return
+    speech.speakSegments(view.speech, {
+      rate: preferences.tts.rate,
+      voice: preferences.tts.voice,
+    })
   }
 
   async function copyWords() {
@@ -54,25 +69,26 @@ export function MathSpeech() {
   }
 
   const status = !input.trim()
-    ? 'Type or paste an expression to see the words.'
+    ? 'Type or paste a calculation to check the answer and hear it in words.'
     : detected
-      ? 'Maths detected. Symbols and numbers will be read aloud.'
+      ? 'Maths detected. The check result shows the answer and how it works out.'
       : 'No maths detected. Ordinary hyphens, dates, and phone numbers are kept as written.'
 
   return (
     <section className="mx-auto w-full max-w-4xl space-y-6 text-text">
       <header className="space-y-2">
         <p className="text-xs font-bold uppercase tracking-[0.16em] text-muted">Visual support</p>
-        <h1 className="font-heading text-3xl font-bold sm:text-4xl">Maths in words</h1>
+        <h1 className="font-heading text-3xl font-bold sm:text-4xl">Maths helper</h1>
         <p className="max-w-2xl text-base text-muted">
-          Turn symbols such as +, −, ×, ÷, fractions, powers, and brackets into clear spoken words.
-          This works offline and does not use AI.
+          Check a calculation, see the working, and hear it read aloud. It also turns symbols such
+          as +, −, ×, ÷, fractions, powers, and brackets into clear spoken words. This works
+          offline and does not use AI.
         </p>
       </header>
 
       <div className="space-y-5 rounded-2xl border border-text/20 bg-surface p-5 sm:p-6">
         <label htmlFor="math-speech-input" className="block space-y-2 text-base font-semibold">
-          <span>Maths expression</span>
+          <span>Calculation or equation</span>
           <textarea
             id="math-speech-input"
             value={input}
@@ -82,7 +98,7 @@ export function MathSpeech() {
             }}
             rows={4}
             maxLength={4000}
-            placeholder="For example: 3/4 + 0.5 = 1.25"
+            placeholder="For example: 12 × 8 =, or 3/4 + 0.5 = 1.25"
             className="w-full resize-y rounded-xl border border-text/25 bg-background p-4 text-lg font-normal leading-relaxed text-text placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             aria-describedby="math-speech-status"
           />
@@ -151,6 +167,10 @@ export function MathSpeech() {
         )}
       </div>
 
+      {showCheck && view && (
+        <MathCheckPanel view={view} canRead={speech.supported} onRead={readResult} />
+      )}
+
       <section aria-labelledby="math-speech-result" className="space-y-3 rounded-2xl border border-text/20 bg-surface p-5 sm:p-6">
         <h2 id="math-speech-result" className="font-heading text-2xl font-bold">
           In words
@@ -165,10 +185,12 @@ export function MathSpeech() {
         <details className="rounded-xl border border-text/20 bg-background p-4">
           <summary className="min-h-11 cursor-pointer font-semibold">What this tool understands</summary>
           <ul className="mt-3 list-disc space-y-1 pl-6 text-sm">
-            <li>Numbers, decimals, negative numbers, and percentages.</li>
-            <li>Plus, minus, times, divided by, equals, and comparisons.</li>
-            <li>Fractions such as 3/4, powers such as 2^3, and square roots.</li>
-            <li>Brackets and common variables such as x and y.</li>
+            <li>Checks a full statement such as 3/4 + 0.5 = 1.25 and says if it is correct.</li>
+            <li>Fills in a missing answer, such as 12 × 8 =, and shows the working.</li>
+            <li>Numbers, decimals, negative numbers, percentages, and factorials.</li>
+            <li>Plus, minus, times, divided by, powers, brackets, and comparisons.</li>
+            <li>Fractions such as 3/4, and square or cube symbols such as x².</li>
+            <li>Letters and variables are read aloud, but cannot be checked automatically.</li>
             <li>Dates, phone numbers, and ordinary hyphenated words are left alone.</li>
           </ul>
         </details>

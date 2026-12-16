@@ -39,9 +39,9 @@ export const STUDENT_FEATURES: readonly StudentFeature[] = [
   {
     id: 'math-speech',
     path: '/math-speech',
-    label: 'Maths in words',
+    label: 'Maths helper',
     shortLabel: 'Maths',
-    description: 'Turn maths symbols and expressions into clear spoken words.',
+    description: 'Check calculations, see the working, and hear maths read aloud.',
     needs: ['visual_impairment'],
     icon: Calculator,
   },

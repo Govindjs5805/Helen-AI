@@ -23,14 +23,31 @@ describe('student feature registry', () => {
     expect(featuresFor([])).toEqual([])
   })
 
-  it('uses visual_impairment as the only registry gate', () => {
-    for (const feature of STUDENT_FEATURES) {
-      expect(feature.needs).toEqual(['visual_impairment'])
-    }
+  it('offers the transcription tool to a hearing-impairment student', () => {
+    const features = featuresFor(['hearing_impairment'])
+    expect(features.map(feature => feature.path)).toEqual(['/transcribe'])
+  })
+
+  it('keeps the transcription tool when another need is present too', () => {
+    expect(featuresFor(['adhd', 'hearing_impairment'])).toHaveLength(1)
+  })
+
+  it('does not offer the transcription tool without a hearing need', () => {
+    const paths = featuresFor(['visual_impairment', 'dyslexia']).map(feature => feature.path)
+    expect(paths).not.toContain('/transcribe')
+  })
+
+  it('gates each feature by its own accessibility need', () => {
+    const needsByPath = new Map(STUDENT_FEATURES.map(feature => [feature.path, feature.needs]))
+    expect(needsByPath.get('/describe-image')).toEqual(['visual_impairment'])
+    expect(needsByPath.get('/voice-reader')).toEqual(['visual_impairment'])
+    expect(needsByPath.get('/math-speech')).toEqual(['visual_impairment'])
+    expect(needsByPath.get('/transcribe')).toEqual(['hearing_impairment'])
   })
 
   it('resolves a feature from its path', () => {
     expect(featureForPath('/voice-reader')?.label).toBe('Read along')
+    expect(featureForPath('/transcribe')?.label).toBe('Audio and video to text')
     expect(featureForPath('/dashboard')).toBeUndefined()
   })
 })

@@ -16,7 +16,7 @@ This FastAPI service verifies Supabase access tokens, reads student accessibilit
 
 3. Install the Tesseract OCR executable separately. Set `TESSERACT_CMD` to its full path on Windows if it is not available on `PATH`.
 
-4. Apply the Supabase migrations in order through `0017_offline_sync_columns.sql`. The migrations add private reading and attention preferences, document OCR/readability metadata, student-owned notes, owner-scoped focus sessions/tasks/planner items, explicit, revocable sharing grants, and offline sync timestamps/tombstones.
+4. Apply the Supabase migrations in order through `0017_offline_sync_columns.sql`. The migration range for this project is `0001`–`0017`; two `0017` files exist, so apply them in filename order. The migrations add private reading and attention preferences, document OCR/readability metadata, student-owned notes, owner-scoped focus sessions/tasks/planner items, explicit, revocable sharing grants, and offline sync timestamps/tombstones.
 
 5. Start the API from this directory:
 
@@ -35,6 +35,7 @@ Set `VITE_DOCUMENT_API_URL` in the frontend `.env` only when the API is hosted a
 - `POST /ai/quiz` accepts JSON with `topic`, optional `source_text`, and optional `question_count` (3–10); it returns validated multiple-choice questions adapted to the student's primary accessibility need.
 - `POST /ai/tutor` accepts a question, optional conversation history, reading level, and a follow-up action.
 - `POST /ai/describe-image` accepts multipart `file`, `mode` (`overview`, `detailed`, or `text`), and `detail` (`brief`, `standard`, or `detailed`). It is limited to students with a `visual_impairment` accessibility need, accepts PNG/JPEG/WebP up to 4 MB, returns structured `summary`, `details`, `visible_text`, and `uncertainty`, and never stores the image. Set `GEMINI_VISION_MODEL` only when the vision model should differ from `GEMINI_MODEL`.
+- `POST /ai/transcribe` accepts multipart `file`, optional `language` (`auto`, `en`, `hi`, `ml`, `ta`, `te`, or `kn`), and optional `start_offset_seconds`. It is limited to students with a `hearing_impairment` accessibility need, accepts audio MIME types (WAV, MP3, MP4/M4A, AAC, OGG, WebM, FLAC) up to 10 MB, and returns timestamped segments, sound cues, a summary, key points, and uncertainties. Audio is processed in memory only: it is never logged, stored, written to disk, or sent to Supabase. The endpoint allows 10 requests per user per 10 minutes; that counter is per-process only and resets when the API restarts.
 - `GET /documents` and `GET /documents/{id}` return only the signed-in student's own documents.
 - `/attention/focus-sessions` creates, lists, and updates the signed-in student's focus sessions; `POST /attention/focus-sessions/{id}/events` records breaks, interruptions, and stuck moments.
 - `/attention/tasks` lists private checklists; `POST /attention/tasks/breakdown` generates and validates ordered task steps before saving.

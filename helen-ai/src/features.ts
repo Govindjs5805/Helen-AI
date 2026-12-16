@@ -1,7 +1,7 @@
-import { Calculator, Image, Volume2, type LucideIcon } from 'lucide-react'
+import { AudioLines, Calculator, Image, Volume2, type LucideIcon } from 'lucide-react'
 import type { AccessibilityNeedType } from '@/types'
 
-export type StudentFeatureId = 'describe-image' | 'voice-reader' | 'math-speech'
+export type StudentFeatureId = 'describe-image' | 'voice-reader' | 'math-speech' | 'transcribe'
 
 export interface StudentFeature {
   id: StudentFeatureId
@@ -44,6 +44,15 @@ export const STUDENT_FEATURES: readonly StudentFeature[] = [
     description: 'Check calculations, see the working, and hear maths read aloud.',
     needs: ['visual_impairment'],
     icon: Calculator,
+  },
+  {
+    id: 'transcribe',
+    path: '/transcribe',
+    label: 'Audio and video to text',
+    shortLabel: 'Transcribe',
+    description: 'Turn a recording into a timestamped transcript, summary, and subtitle files.',
+    needs: ['hearing_impairment'],
+    icon: AudioLines,
   },
 ]
 

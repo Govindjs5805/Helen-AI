@@ -28,6 +28,7 @@ import { RequireNeed } from '@/components/RequireNeed'
 import { DescribeImage } from '@/pages/visual/DescribeImage'
 import { VoiceReader } from '@/pages/visual/VoiceReader'
 import { MathSpeech } from '@/pages/visual/MathSpeech'
+import { TranscribeMedia } from '@/pages/hearing/TranscribeMedia'
 
 function RootRedirect() {
   const { session, profile, loading } = useAuth()
@@ -173,6 +174,18 @@ export default function App() {
             <RequireNeed need="visual_impairment">
               <AppShell>
                 <MathSpeech />
+              </AppShell>
+            </RequireNeed>
+          </OnboardingGuard>
+        }
+      />
+      <Route
+        path="/transcribe"
+        element={
+          <OnboardingGuard>
+            <RequireNeed need="hearing_impairment">
+              <AppShell>
+                <TranscribeMedia />
               </AppShell>
             </RequireNeed>
           </OnboardingGuard>

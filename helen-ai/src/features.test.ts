@@ -23,18 +23,24 @@ describe('student feature registry', () => {
     expect(featuresFor([])).toEqual([])
   })
 
-  it('offers the transcription tool to a hearing-impairment student', () => {
+  it('offers the hearing tools to a hearing-impairment student', () => {
     const features = featuresFor(['hearing_impairment'])
-    expect(features.map(feature => feature.path)).toEqual(['/transcribe'])
+    expect(features.map(feature => feature.path)).toEqual([
+      '/transcribe',
+      '/live-captions',
+      '/conversation',
+    ])
   })
 
-  it('keeps the transcription tool when another need is present too', () => {
-    expect(featuresFor(['adhd', 'hearing_impairment'])).toHaveLength(1)
+  it('keeps the hearing tools when another need is present too', () => {
+    expect(featuresFor(['adhd', 'hearing_impairment'])).toHaveLength(3)
   })
 
-  it('does not offer the transcription tool without a hearing need', () => {
+  it('does not offer the hearing tools without a hearing need', () => {
     const paths = featuresFor(['visual_impairment', 'dyslexia']).map(feature => feature.path)
     expect(paths).not.toContain('/transcribe')
+    expect(paths).not.toContain('/live-captions')
+    expect(paths).not.toContain('/conversation')
   })
 
   it('gates each feature by its own accessibility need', () => {
@@ -43,11 +49,15 @@ describe('student feature registry', () => {
     expect(needsByPath.get('/voice-reader')).toEqual(['visual_impairment'])
     expect(needsByPath.get('/math-speech')).toEqual(['visual_impairment'])
     expect(needsByPath.get('/transcribe')).toEqual(['hearing_impairment'])
+    expect(needsByPath.get('/live-captions')).toEqual(['hearing_impairment'])
+    expect(needsByPath.get('/conversation')).toEqual(['hearing_impairment'])
   })
 
   it('resolves a feature from its path', () => {
     expect(featureForPath('/voice-reader')?.label).toBe('Read along')
     expect(featureForPath('/transcribe')?.label).toBe('Audio and video to text')
+    expect(featureForPath('/live-captions')?.label).toBe('Live captions')
+    expect(featureForPath('/conversation')?.label).toBe('Conversation mode')
     expect(featureForPath('/dashboard')).toBeUndefined()
   })
 })

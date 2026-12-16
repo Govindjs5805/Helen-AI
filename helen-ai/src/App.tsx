@@ -29,6 +29,8 @@ import { DescribeImage } from '@/pages/visual/DescribeImage'
 import { VoiceReader } from '@/pages/visual/VoiceReader'
 import { MathSpeech } from '@/pages/visual/MathSpeech'
 import { TranscribeMedia } from '@/pages/hearing/TranscribeMedia'
+import { LiveCaptions } from '@/pages/hearing/LiveCaptions'
+import { ConversationMode } from '@/pages/hearing/ConversationMode'
 
 function RootRedirect() {
   const { session, profile, loading } = useAuth()
@@ -186,6 +188,30 @@ export default function App() {
             <RequireNeed need="hearing_impairment">
               <AppShell>
                 <TranscribeMedia />
+              </AppShell>
+            </RequireNeed>
+          </OnboardingGuard>
+        }
+      />
+      <Route
+        path="/live-captions"
+        element={
+          <OnboardingGuard>
+            <RequireNeed need="hearing_impairment">
+              <AppShell>
+                <LiveCaptions />
+              </AppShell>
+            </RequireNeed>
+          </OnboardingGuard>
+        }
+      />
+      <Route
+        path="/conversation"
+        element={
+          <OnboardingGuard>
+            <RequireNeed need="hearing_impairment">
+              <AppShell>
+                <ConversationMode />
               </AppShell>
             </RequireNeed>
           </OnboardingGuard>

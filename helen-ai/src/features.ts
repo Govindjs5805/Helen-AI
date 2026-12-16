@@ -1,7 +1,21 @@
-import { AudioLines, Calculator, Image, Volume2, type LucideIcon } from 'lucide-react'
+import {
+  AudioLines,
+  Calculator,
+  Captions,
+  Image,
+  MessagesSquare,
+  Volume2,
+  type LucideIcon,
+} from 'lucide-react'
 import type { AccessibilityNeedType } from '@/types'
 
-export type StudentFeatureId = 'describe-image' | 'voice-reader' | 'math-speech' | 'transcribe'
+export type StudentFeatureId =
+  | 'describe-image'
+  | 'voice-reader'
+  | 'math-speech'
+  | 'transcribe'
+  | 'live-captions'
+  | 'conversation'
 
 export interface StudentFeature {
   id: StudentFeatureId
@@ -53,6 +67,24 @@ export const STUDENT_FEATURES: readonly StudentFeature[] = [
     description: 'Turn a recording into a timestamped transcript, summary, and subtitle files.',
     needs: ['hearing_impairment'],
     icon: AudioLines,
+  },
+  {
+    id: 'live-captions',
+    path: '/live-captions',
+    label: 'Live captions',
+    shortLabel: 'Captions',
+    description: 'Follow a speaker in real time with large captions, history, and keyword alerts.',
+    needs: ['hearing_impairment'],
+    icon: Captions,
+  },
+  {
+    id: 'conversation',
+    path: '/conversation',
+    label: 'Conversation mode',
+    shortLabel: 'Converse',
+    description: 'Talk with a hearing person: their speech as captions, your reply as text and speech.',
+    needs: ['hearing_impairment'],
+    icon: MessagesSquare,
   },
 ]
 

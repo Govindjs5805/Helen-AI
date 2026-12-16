@@ -53,17 +53,19 @@ export function TheySaidPanel({
         </p>
       )}
 
-      <CaptionView
-        lines={lines}
-        interim={interim}
-        settings={{ ...settings, historyLines: Math.min(settings.historyLines, 3) }}
-        keywords={keywords}
-        forcesOwnContrast={forcesOwnContrast}
-        emptyHint={supported
-          ? 'Press the microphone button below, then ask the other person to speak.'
-          : 'Microphone captions are not available in this browser.'}
-        label="They said"
-      />
+      <div className="flex flex-1 flex-col">
+        <CaptionView
+          lines={lines}
+          interim={interim}
+          settings={{ ...settings, historyLines: Math.min(settings.historyLines, 3) }}
+          keywords={keywords}
+          forcesOwnContrast={forcesOwnContrast}
+          emptyHint={supported
+            ? 'Press the microphone button below, then ask the other person to speak.'
+            : 'Microphone captions are not available in this browser.'}
+          label="They said"
+        />
+      </div>
 
       <div className="flex flex-wrap items-center gap-3">
         {supported && (

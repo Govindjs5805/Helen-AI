@@ -42,7 +42,7 @@ export function CaptionView({
   return (
     <section
       aria-label={label}
-      className="rounded-2xl border-2 border-text/25 p-4 sm:p-6"
+      className="h-full rounded-2xl border-2 border-text/25 p-4 sm:p-6"
       style={style}
     >
       {isEmpty ? (

@@ -1,6 +1,5 @@
-import { RotateCcw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { CaptionControls } from '@/components/captions/CaptionControls'
+import { SPEECH_LANGUAGES } from '@/components/captions/CaptionControls'
 import { CaptionSettingsPanel } from '@/components/captions/CaptionSettingsPanel'
 import { TheySaidPanel } from '@/components/captions/TheySaidPanel'
 import {
@@ -34,34 +33,6 @@ import {
 } from '@/services/speechRecognition'
 import { supabase } from '@/services/supabase'
 
-interface FlipState {
-  them: boolean
-  you: boolean
-}
-
-const FLIP_STORAGE_KEY = 'helen-ai:conversation-flip'
-
-function loadFlip(): FlipState {
-  try {
-    const raw = localStorage.getItem(FLIP_STORAGE_KEY)
-    if (!raw) return { them: false, you: false }
-    const parsed: unknown = JSON.parse(raw)
-    if (!parsed || typeof parsed !== 'object') return { them: false, you: false }
-    const input = parsed as Partial<FlipState>
-    return { them: input.them === true, you: input.you === true }
-  } catch {
-    return { them: false, you: false }
-  }
-}
-
-function saveFlip(flip: FlipState): void {
-  try {
-    localStorage.setItem(FLIP_STORAGE_KEY, JSON.stringify(flip))
-  } catch {
-    // Remembering the flip is optional.
-  }
-}
-
 export function ConversationMode() {
   const { session: authSession } = useAuth()
   const display = useDisplayPreferences()
@@ -76,7 +47,6 @@ export function ConversationMode() {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([])
   const [quickReplies, setQuickReplies] = useState<string[]>(loadQuickReplies)
   const [entries, setEntries] = useState<ConversationEntry[]>([])
-  const [flip, setFlip] = useState<FlipState>(loadFlip)
   const [actionMessage, setActionMessage] = useState('')
   const [noteState, setNoteState] = useState({ saving: false, message: '' })
 
@@ -106,7 +76,6 @@ export function ConversationMode() {
   useEffect(() => { saveCaptionSettings(settings) }, [settings])
   useEffect(() => { saveQuickReplies(quickReplies) }, [quickReplies])
   useEffect(() => { saveSpeechPreferences(speechPreferences) }, [speechPreferences])
-  useEffect(() => { saveFlip(flip) }, [flip])
 
   useEffect(() => {
     const synth = typeof window !== 'undefined' ? window.speechSynthesis : null
@@ -166,14 +135,13 @@ export function ConversationMode() {
   const active = listening || caption.paused
 
   const statusText = actionMessage || (() => {
-    if (caption.error) return caption.error.message
     if (caption.paused) return 'Paused. Press Resume to listen again.'
     if (caption.status === 'listening') return 'Listening to the other person.'
     if (caption.status === 'starting') return 'Starting the microphone…'
     if (caption.status === 'restarting') return 'Reconnecting so captions keep coming…'
     if (caption.status === 'error') return 'Speech recognition stopped. Read the message above, then try again.'
     return supported
-      ? 'Press Start to caption the other person.'
+      ? 'Press the microphone button to caption the other person.'
       : 'Microphone captions are unavailable in this browser. You can still type and speak.'
   })()
 
@@ -212,23 +180,38 @@ export function ConversationMode() {
         </p>
       </header>
 
-      <CaptionControls
-        idPrefix="conversation"
-        languageLabel="Their spoken language"
-        language={language}
-        onLanguageChange={value => { setLanguage(value); setActionMessage('') }}
-        supported={supported}
-        active={active}
-        listening={listening}
-        paused={caption.paused}
-        statusText={statusText}
-        error={caption.error}
-        startLabel="Start listening"
-        stopLabel="Stop listening"
-        onToggle={toggleListening}
-        onPause={() => { setActionMessage(''); caption.pause() }}
-        onResume={() => { setActionMessage(''); caption.resume() }}
-      />
+      <div className="space-y-3 rounded-2xl border border-text/20 bg-surface p-4 sm:p-5">
+        {supported && (
+          <label
+            htmlFor="conversation-language"
+            className="block space-y-2 text-base font-semibold"
+          >
+            <span>Their spoken language</span>
+            <select
+              id="conversation-language"
+              value={language}
+              onChange={event => { setLanguage(event.target.value); setActionMessage('') }}
+              className="min-h-12 w-full rounded-xl border border-text/25 bg-background px-3 py-2 font-normal text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              {SPEECH_LANGUAGES.map(option => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        <p role="status" aria-live="polite" className="text-base font-medium">{statusText}</p>
+
+        {caption.error && (
+          <div
+            role="alert"
+            className="space-y-1 rounded-xl border border-red-700/50 bg-background p-4"
+          >
+            <p className="font-semibold">{caption.error.message}</p>
+            <p>{caption.error.action}</p>
+          </div>
+        )}
+      </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <TheySaidPanel
@@ -239,11 +222,12 @@ export function ConversationMode() {
           forcesOwnContrast={display.forcesOwnContrast}
           supported={supported}
           listening={listening}
+          paused={caption.paused}
           active={active}
-          flipped={flip.them}
           canClear={caption.lines.length > 0 || caption.interim.length > 0}
-          onFlip={() => setFlip(previous => ({ ...previous, them: !previous.them }))}
           onToggleListening={toggleListening}
+          onPause={() => { setActionMessage(''); caption.pause() }}
+          onResume={() => { setActionMessage(''); caption.resume() }}
           onClear={() => {
             caption.clearLines()
             setActionMessage('Cleared their words from the caption area. The conversation log still has them.')
@@ -252,7 +236,7 @@ export function ConversationMode() {
 
         <section
           aria-labelledby="you-say-heading"
-          className="flex flex-col gap-3 rounded-2xl border border-text/20 bg-surface p-4 sm:p-5"
+          className="flex min-w-0 flex-col gap-3 rounded-2xl border border-text/20 bg-surface p-4 sm:p-5"
         >
           <h2 id="you-say-heading" className="font-heading text-2xl font-bold">You say</h2>
           <ReplyPanel
@@ -280,30 +264,16 @@ export function ConversationMode() {
       {showAsText && replyText.trim() && (
         <section
           aria-label="Your message in large text"
-          className="space-y-3 rounded-2xl border-4 border-primary bg-background p-5"
+          className="space-y-3 rounded-2xl border-4 border-primary bg-background p-4 sm:p-5"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm font-semibold">Your message for the other person</p>
-            <button
-              type="button"
-              onClick={() => setFlip(previous => ({ ...previous, you: !previous.you }))}
-              aria-pressed={flip.you}
-              className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-text/25 bg-surface px-4 py-2 text-sm font-semibold text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              <RotateCcw aria-hidden="true" className="h-4 w-4" />
-              {flip.you ? 'Turn back' : 'Turn this side around'}
-            </button>
-          </div>
-          <p
-            className="text-4xl font-bold leading-snug break-words sm:text-6xl"
-            style={{ transform: flip.you ? 'rotate(180deg)' : undefined }}
-          >
+          <p className="text-sm font-semibold">Your message for the other person</p>
+          <p className="break-words text-3xl font-bold leading-snug sm:text-5xl">
             {replyText}
           </p>
           <button
             type="button"
             onClick={() => setShowAsText(false)}
-            className="inline-flex min-h-11 items-center rounded-xl border border-text/25 bg-surface px-4 py-2 text-sm font-semibold text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="inline-flex min-h-12 items-center rounded-xl border border-text/25 bg-surface px-4 py-2 text-sm font-semibold text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             Hide large text
           </button>

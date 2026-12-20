@@ -16,6 +16,11 @@ from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 import httpx
+from admin_auth import (
+    authenticated_identity,
+    require_platform_permission,
+    validate_supabase_bearer_token,
+)
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -326,6 +331,8 @@ class AuthenticatedIdentity(TypedDict):
     student_id: str | None
     role: str
     email: str
+    aal: str | None
+    amr: list[dict[str, Any]]
 
 
 def parse_quiz_questions(response_text: str, question_count: int) -> list[QuizQuestion]:
@@ -601,41 +608,20 @@ async def rest_request(
 
 
 async def authenticated_user(authorization: str | None = Header(default=None)) -> AuthenticatedIdentity:
-    if not authorization or not authorization.lower().startswith('bearer '):
-        raise HTTPException(status_code=401, detail='Please sign in again to continue.')
+    access_token, auth_user, claims = await validate_supabase_bearer_token(authorization)
+    user_id = auth_user['id']
 
-    access_token = authorization.split(' ', 1)[1].strip()
     supabase_url = required_env('SUPABASE_URL').rstrip('/')
     anon_key = required_env('SUPABASE_ANON_KEY')
     async with httpx.AsyncClient(timeout=15) as client:
-        response = await request_supabase(
-            client,
-            'GET',
-            f'{supabase_url}/auth/v1/user',
+        response = await client.get(
+            f'{supabase_url}/rest/v1/profiles',
             headers={'apikey': anon_key, 'Authorization': f'Bearer {access_token}'},
+            params={'id': f'eq.{user_id}', 'select': 'id,student_id,role,email', 'limit': '1'},
         )
     if response.is_error:
-        try:
-            auth_error = response.json()
-        except ValueError:
-            auth_error = {}
-        error_code = auth_error.get('code') or auth_error.get('error') or 'unknown'
-        logger.warning(
-            'Supabase rejected an access token with HTTP %s (code: %s).',
-            response.status_code,
-            error_code,
-        )
-        raise HTTPException(status_code=401, detail='Your session expired. Sign in and try again.')
-
-    auth_user = response.json()
-    user_id = auth_user.get('id')
-    if not user_id:
-        raise HTTPException(status_code=401, detail='Your session could not be verified.')
-
-    profiles = await rest_request(
-        'GET', 'profiles',
-        params={'id': f'eq.{user_id}', 'select': 'id,student_id,role,email', 'limit': '1'},
-    )
+        raise HTTPException(status_code=502, detail='Your account profile could not be verified.')
+    profiles = response.json()
     if not profiles:
         raise HTTPException(status_code=403, detail='Your account profile could not be verified.')
     return {
@@ -643,6 +629,8 @@ async def authenticated_user(authorization: str | None = Header(default=None)) -
         'student_id': profiles[0].get('student_id'),
         'role': profiles[0].get('role', ''),
         'email': auth_user.get('email') or profiles[0].get('email', ''),
+        'aal': claims.get('aal'),
+        'amr': claims.get('amr') if isinstance(claims.get('amr'), list) else [],
     }
 
 
@@ -1970,10 +1958,11 @@ async def get_rostered_student_attention_summary(
 
 @app.get('/attention/admin/metrics')
 async def get_attention_admin_metrics(
-    identity: AuthenticatedIdentity = Depends(authenticated_user),
+    identity: AuthenticatedIdentity = Depends(require_platform_permission(
+        'platform.metrics.read',
+        require_fresh=True,
+    )),
 ) -> dict[str, int]:
-    if identity['role'] != 'admin':
-        raise HTTPException(status_code=403, detail='This view is available to administrators.')
     async def count_rows(table: str) -> int:
         base_url = required_env('SUPABASE_URL').rstrip('/')
         headers = {**service_headers(), 'Prefer': 'count=exact', 'Range': '0-0'}

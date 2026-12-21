@@ -21,7 +21,7 @@ class AdminAuthClaimTests(unittest.IsolatedAsyncioTestCase):
         os.environ['SUPABASE_URL'] = 'https://example.supabase.co'
         os.environ['SUPABASE_JWT_ISSUER'] = 'https://example.supabase.co/auth/v1'
         os.environ['SUPABASE_JWT_AUDIENCE'] = 'authenticated'
-        os.environ['SUPABASE_JWT_SECRET'] = 'test-secret-that-is-at-least-32-characters'
+        os.environ['SUPABASE_JWT_SECRET'] = 'a' * 64
 
     def token(self, secret=None, algorithm='HS256', **overrides):
         now = int(time.time())
@@ -77,7 +77,7 @@ class AdminAuthClaimTests(unittest.IsolatedAsyncioTestCase):
             await validate_jwt_claims(token)
 
     async def test_invalid_signature_rejected(self):
-        token = self.token(secret='different-secret-that-is-at-least-32-chars')
+        token = self.token(secret='b' * 64)
         with self.assertRaises(HTTPException):
             await validate_jwt_claims(token)
 
@@ -187,6 +187,33 @@ class AdminPermissionRpcTests(unittest.IsolatedAsyncioTestCase):
                 'platform.metrics.read',
                 {'access_token': 'token'},
             ))
+
+    async def test_permission_denial_logs_actor_without_access_token(self):
+        response = Mock()
+        response.is_error = False
+        response.status_code = 200
+        response.json.return_value = False
+        client = Mock()
+        client.post = AsyncMock(return_value=response)
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=None)
+        identity = {
+            'access_token': 'sensitive-bearer-token',
+            'user_id': '11111111-1111-1111-1111-111111111111',
+        }
+
+        with patch('admin_auth.httpx.AsyncClient', return_value=client):
+            with patch('admin_auth.logger.warning') as warning:
+                self.assertFalse(await has_platform_permission(
+                    'platform.metrics.read',
+                    identity,
+                ))
+
+        warning.assert_called_once()
+        logged_values = repr(warning.call_args)
+        self.assertIn(identity['user_id'], logged_values)
+        self.assertIn('platform.metrics.read', logged_values)
+        self.assertNotIn(identity['access_token'], logged_values)
 
 
 if __name__ == '__main__':

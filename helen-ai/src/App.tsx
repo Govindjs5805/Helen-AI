@@ -1,3 +1,4 @@
+import { type ReactNode } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
 import { OnboardingGuard } from '@/components/OnboardingGuard'
@@ -31,6 +32,7 @@ import { MathSpeech } from '@/pages/visual/MathSpeech'
 import { TranscribeMedia } from '@/pages/hearing/TranscribeMedia'
 import { LiveCaptions } from '@/pages/hearing/LiveCaptions'
 import { ConversationMode } from '@/pages/hearing/ConversationMode'
+import { AdminDashboard } from '@/pages/admin/AdminDashboard'
 
 function RootRedirect() {
   const { session, profile, loading } = useAuth()
@@ -43,6 +45,19 @@ function RootRedirect() {
     return <Navigate to="/onboarding" replace />
   }
   return <Navigate to="/dashboard" replace />
+}
+
+function RequireSession({ children }: { children: ReactNode }) {
+  const { session, loading } = useAuth()
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background text-text/50 text-sm">
+        Loading…
+      </div>
+    )
+  }
+  if (!session) return <Navigate to="/auth" replace />
+  return <>{children}</>
 }
 
 export default function App() {
@@ -63,6 +78,16 @@ export default function App() {
               {profile?.role === 'teacher' ? <TeacherDashboard /> : <Dashboard />}
             </AppShell>
           </OnboardingGuard>
+        }
+      />
+      <Route
+        path="/admin/dashboard"
+        element={
+          <RequireSession>
+            <AppShell>
+              <AdminDashboard />
+            </AppShell>
+          </RequireSession>
         }
       />
       <Route

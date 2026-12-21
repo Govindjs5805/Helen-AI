@@ -4,7 +4,7 @@ import { useAuth } from '@/context/AuthContext'
 import { useAccessibilityProfile } from '@/hooks/useAccessibilityProfile'
 import { featuresFor } from '@/features'
 import { LogoutButton } from '@/components/LogoutButton'
-import { BookOpen, Timer } from 'lucide-react'
+import { BookOpen, LayoutDashboard, Timer } from 'lucide-react'
 
 const NAV_ITEMS = {
   student: [
@@ -32,6 +32,12 @@ const NAV_ITEMS = {
     { href: '/users', label: 'Users', icon: UsersIcon },
     { href: '/reports', label: 'Reports', icon: ReportsIcon },
   ],
+}
+
+const ADMIN_DASHBOARD_ITEM = {
+  href: '/admin/dashboard',
+  label: 'Platform Admin',
+  icon: LayoutDashboard,
 }
 
 function HomeIcon({ className }: { className?: string }) {
@@ -136,7 +142,13 @@ function OverflowIcon({ className }: { className?: string }) {
   )
 }
 
-export function MobileBottomNav({ maxVisible = 4 }: { maxVisible?: number }) {
+export function MobileBottomNav({
+  maxVisible = 4,
+  canAccessAdminDashboard,
+}: {
+  maxVisible?: number
+  canAccessAdminDashboard: boolean
+}) {
   const { profile } = useAuth()
   const location = useLocation()
   const [moreOpen, setMoreOpen] = useState(false)
@@ -150,9 +162,12 @@ export function MobileBottomNav({ maxVisible = 4 }: { maxVisible?: number }) {
       }))
     : []
   const baseItems = NAV_ITEMS[role as keyof typeof NAV_ITEMS] || NAV_ITEMS.student
-  const items = role === 'student'
+  const roleItems = role === 'student'
     ? [...baseItems.slice(0, 3), ...featureItems, ...baseItems.slice(3)]
     : baseItems
+  const items = canAccessAdminDashboard
+    ? [...roleItems, ADMIN_DASHBOARD_ITEM]
+    : roleItems
 
   // On phones the sidebar footer is hidden, so teachers need a visible More
   // menu for their profile, theme toggle, and logout action.

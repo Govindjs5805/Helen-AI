@@ -16,6 +16,15 @@ begin
   if exists (select 1 from pg_catalog.pg_roles where rolname = 'admin_security_owner') then
     raise exception 'admin_security_owner already exists; audit it before creating this migration role';
   end if;
+  if exists (
+    select 1
+    from pg_catalog.pg_proc p
+    join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.proname = 'provision_initial_platform_admin'
+  ) then
+    raise exception 'A bootstrap function already exists; inspect and remove stale overloads before migration';
+  end if;
   if pg_catalog.pg_has_role('anon', 'postgres', 'MEMBER')
     or pg_catalog.pg_has_role('authenticated', 'postgres', 'MEMBER')
     or pg_catalog.pg_has_role('service_role', 'postgres', 'MEMBER')
@@ -32,7 +41,7 @@ alter table public.profiles force row level security;
 drop policy if exists "profiles_insert_own" on public.profiles;
 drop policy if exists "profiles_delete_own" on public.profiles;
 
-revoke all on public.profiles from public, anon, authenticated, service_role;
+revoke all on public.profiles from public, anon, authenticated, service_role, authenticator;
 grant select on public.profiles to authenticated, service_role;
 grant update (full_name) on public.profiles to authenticated;
 
@@ -130,7 +139,19 @@ begin
 end;
 $$;
 
-create table if not exists public.platform_admin_grants (
+do $$
+begin
+  if pg_catalog.to_regclass('public.platform_admin_grants') is not null
+    or pg_catalog.to_regclass('public.platform_admin_change_requests') is not null
+    or pg_catalog.to_regclass('public.platform_admin_change_request_approvals') is not null
+    or pg_catalog.to_regclass('public.admin_audit_log') is not null
+    or pg_catalog.to_regclass('public.admin_bootstrap_state') is not null then
+    raise exception 'Admin security tables already exist; inspect and reconcile before migration';
+  end if;
+end
+$$;
+
+create table public.platform_admin_grants (
   grant_id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete restrict,
   permission text not null check (permission in (
@@ -190,7 +211,7 @@ create trigger prevent_platform_admin_grant_reactivation
   before update on public.platform_admin_grants
   for each row execute function public.prevent_platform_admin_grant_reactivation();
 
-create table if not exists public.platform_admin_change_requests (
+create table public.platform_admin_change_requests (
   request_id uuid primary key default gen_random_uuid(),
   requester_user_id uuid not null references auth.users(id) on delete restrict,
   target_user_id uuid not null references auth.users(id) on delete restrict,
@@ -219,7 +240,7 @@ create table if not exists public.platform_admin_change_requests (
   )
 );
 
-create table if not exists public.platform_admin_change_request_approvals (
+create table public.platform_admin_change_request_approvals (
   request_id uuid not null references public.platform_admin_change_requests(request_id) on delete restrict,
   approver_user_id uuid not null references auth.users(id) on delete restrict,
   approved_at timestamptz not null default now(),
@@ -228,7 +249,7 @@ create table if not exists public.platform_admin_change_request_approvals (
   primary key (request_id, approver_user_id)
 );
 
-create table if not exists public.admin_audit_log (
+create table public.admin_audit_log (
   audit_id uuid primary key default gen_random_uuid(),
   action text not null,
   actor_user_id uuid,
@@ -241,14 +262,19 @@ create table if not exists public.admin_audit_log (
   evidence_reference text
 );
 
-create table if not exists public.admin_bootstrap_state (
+create table public.admin_bootstrap_state (
   singleton boolean primary key default true check (singleton),
   completed_at timestamptz not null,
   operator_db_role name not null,
   external_approval_reference text not null,
   first_admin_user_id uuid not null references auth.users(id) on delete restrict,
   second_admin_user_id uuid not null references auth.users(id) on delete restrict,
-  check (first_admin_user_id <> second_admin_user_id)
+  third_admin_user_id uuid not null references auth.users(id) on delete restrict,
+  check (
+    first_admin_user_id <> second_admin_user_id
+    and first_admin_user_id <> third_admin_user_id
+    and second_admin_user_id <> third_admin_user_id
+  )
 );
 
 grant create, usage on schema public to admin_security_owner;
@@ -307,7 +333,7 @@ revoke all on public.platform_admin_grants,
   public.platform_admin_change_request_approvals,
   public.admin_audit_log,
   public.admin_bootstrap_state
-  from public, anon, authenticated, service_role;
+  from public, anon, authenticated, service_role, authenticator;
 
 create policy owner_full_access_grants
   on public.platform_admin_grants
@@ -368,6 +394,25 @@ alter function public.prevent_platform_admin_grant_reactivation()
 grant execute on function public.log_admin_security_denial(text, uuid, uuid, text, text, uuid)
   to admin_security_owner;
 
+create or replace function public.user_has_platform_permission(
+  p_user_id uuid,
+  p_permission text
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+  select p_user_id is not null and exists (
+    select 1
+    from public.platform_admin_grants g
+    where g.user_id = p_user_id
+      and g.permission = p_permission
+      and g.status = 'active'
+  );
+$$;
+
 create or replace function public.has_platform_permission(p_permission text)
 returns boolean
 language sql
@@ -375,13 +420,7 @@ stable
 security definer
 set search_path = pg_catalog, pg_temp
 as $$
-  select exists (
-    select 1
-    from public.platform_admin_grants g
-    where g.user_id = auth.uid()
-      and g.permission = p_permission
-      and g.status = 'active'
-  );
+  select public.user_has_platform_permission(auth.uid(), p_permission);
 $$;
 
 create or replace function public.has_fresh_platform_permission(p_permission text)
@@ -441,10 +480,10 @@ as $$
 begin
   if not public.has_platform_permission('platform.audit.read') then
     raise exception 'administrative audit read denied';
-  end;
+  end if;
   if p_limit < 1 or p_limit > 500 then
     raise exception 'invalid audit read limit';
-  end;
+  end if;
   return query
     select *
     from public.admin_audit_log
@@ -473,15 +512,16 @@ begin
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('platform_admin_control'));
   if v_actor is null then
     perform public.log_admin_security_denial(
-      'change_request', null, p_target_user_id, p_permission, 'missing_identity', p_correlation_id
+      'change_request', null, p_target_user_id, null, 'missing_identity', p_correlation_id
     );
     raise exception 'authentication required';
   end if;
   if p_target_user_id is null
     or nullif(pg_catalog.btrim(p_reason), '') is null
-    or pg_catalog.length(p_reason) > 500 then
+    or pg_catalog.length(p_reason) > 500
+    or p_reason ~* '(bearer[[:space:]]+[[:alnum:]_.-]+|eyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{8,}|(password|token|secret|api[_-]?key)[[:space:]]*[:=])' then
     perform public.log_admin_security_denial(
-      'change_request', v_actor, p_target_user_id, p_permission, 'invalid_request_fields',
+      'change_request', v_actor, p_target_user_id, null, 'invalid_request_fields',
       p_correlation_id
     );
     raise exception 'target and a concise request reason are required';
@@ -567,7 +607,9 @@ begin
     );
     raise exception 'permission denied';
   end if;
-  if nullif(pg_catalog.btrim(p_reason), '') is null or pg_catalog.length(p_reason) > 500 then
+  if nullif(pg_catalog.btrim(p_reason), '') is null
+    or pg_catalog.length(p_reason) > 500
+    or p_reason ~* '(bearer[[:space:]]+[[:alnum:]_.-]+|eyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{8,}|(password|token|secret|api[_-]?key)[[:space:]]*[:=])' then
     perform public.log_admin_security_denial(
       'approval', v_actor, null, 'platform.control.approve', 'invalid_decision_reason',
       p_correlation_id
@@ -641,6 +683,28 @@ begin
   end if;
   if v_approval_count = v_request.required_approvals then
     if v_request.change_type = 'revoke_permission' then
+      if not public.user_has_platform_permission(
+        v_request.requester_user_id,
+        'platform.control.revoke'
+      ) then
+        perform public.log_admin_security_denial(
+          'approval', v_actor, v_request.target_user_id, v_request.permission,
+          'requester_permission_revoked', p_correlation_id
+        );
+        raise exception 'requester no longer has the required permission';
+      end if;
+    elsif not public.user_has_platform_permission(
+      v_request.requester_user_id,
+      'platform.control.grant'
+    ) then
+      perform public.log_admin_security_denial(
+        'approval', v_actor, v_request.target_user_id, v_request.permission,
+        'requester_permission_revoked', p_correlation_id
+      );
+      raise exception 'requester no longer has the required permission';
+    end if;
+
+    if v_request.change_type = 'revoke_permission' then
       update public.platform_admin_grants
       set status = 'revoked',
           revoked_by = v_actor,
@@ -673,12 +737,12 @@ begin
         having count(distinct g.permission) = 4
       ) control_admins;
 
-      if v_control_count < 2 then
+      if v_control_count < 3 then
         perform public.log_admin_security_denial(
           'revocation', v_actor, v_request.target_user_id, v_request.permission,
           'minimum_control_admin_invariant', p_correlation_id
         );
-        raise exception 'revocation would violate the minimum two-control-admin invariant';
+        raise exception 'revocation would violate the minimum three-control-admin invariant';
       end if;
 
       insert into public.admin_audit_log
@@ -745,7 +809,9 @@ begin
     );
     raise exception 'permission denied';
   end if;
-  if nullif(pg_catalog.btrim(p_reason), '') is null or pg_catalog.length(p_reason) > 500 then
+  if nullif(pg_catalog.btrim(p_reason), '') is null
+    or pg_catalog.length(p_reason) > 500
+    or p_reason ~* '(bearer[[:space:]]+[[:alnum:]_.-]+|eyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{8,}|(password|token|secret|api[_-]?key)[[:space:]]*[:=])' then
     perform public.log_admin_security_denial(
       'rejection', v_actor, null, 'platform.control.approve', 'invalid_decision_reason',
       p_correlation_id
@@ -846,6 +912,7 @@ $$;
 create or replace function public.provision_initial_platform_admin(
   p_first_admin_user_id uuid,
   p_second_admin_user_id uuid,
+  p_third_admin_user_id uuid,
   p_external_approval_reference text,
   p_reason text,
   p_correlation_id uuid default pg_catalog.gen_random_uuid()
@@ -864,14 +931,21 @@ begin
   end if;
   if p_first_admin_user_id is null
     or p_second_admin_user_id is null
-    or p_first_admin_user_id = p_second_admin_user_id then
+    or p_third_admin_user_id is null
+    or p_first_admin_user_id = p_second_admin_user_id
+    or p_first_admin_user_id = p_third_admin_user_id
+    or p_second_admin_user_id = p_third_admin_user_id then
     perform public.log_admin_security_denial(
       'initial_bootstrap', null, null, null, 'invalid_initial_targets', p_correlation_id
     );
-    raise exception 'exactly two distinct initial administrators are required';
+    raise exception 'exactly three distinct initial administrators are required';
   end if;
   if nullif(pg_catalog.btrim(p_external_approval_reference), '') is null
-    or nullif(pg_catalog.btrim(p_reason), '') is null then
+    or pg_catalog.length(p_external_approval_reference) > 128
+    or p_external_approval_reference !~ '^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$'
+    or nullif(pg_catalog.btrim(p_reason), '') is null
+    or pg_catalog.length(p_reason) > 500
+    or p_reason ~* '(bearer[[:space:]]+[[:alnum:]_.-]+|eyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{8,}|(password|token|secret|api[_-]?key)[[:space:]]*[:=])' then
     perform public.log_admin_security_denial(
       'initial_bootstrap', null, null, null, 'missing_approval_evidence', p_correlation_id
     );
@@ -903,18 +977,26 @@ begin
   if (
     select count(*)
     from auth.users u
-    where u.id in (p_first_admin_user_id, p_second_admin_user_id)
-  ) <> 2 then
+    where u.id in (
+      p_first_admin_user_id,
+      p_second_admin_user_id,
+      p_third_admin_user_id
+    )
+  ) <> 3 then
     perform public.log_admin_security_denial(
       'initial_bootstrap', null, null, null, 'initial_target_not_found', p_correlation_id
     );
-    raise exception 'both approved initial administrator accounts must exist';
+    raise exception 'all three approved initial administrator accounts must exist';
   end if;
 
   insert into public.platform_admin_grants
     (user_id, permission, grant_reason, grant_source)
   select target.user_id, permission.permission, p_reason, 'initial_bootstrap'
-  from (values (p_first_admin_user_id), (p_second_admin_user_id)) as target(user_id)
+  from (values
+    (p_first_admin_user_id),
+    (p_second_admin_user_id),
+    (p_third_admin_user_id)
+  ) as target(user_id)
   cross join (values
     ('platform.control.grant'),
     ('platform.control.revoke'),
@@ -924,16 +1006,20 @@ begin
 
   insert into public.admin_bootstrap_state (
     singleton, completed_at, operator_db_role, external_approval_reference,
-    first_admin_user_id, second_admin_user_id
+    first_admin_user_id, second_admin_user_id, third_admin_user_id
   ) values (
     true, pg_catalog.clock_timestamp(), session_user, p_external_approval_reference,
-    p_first_admin_user_id, p_second_admin_user_id
+    p_first_admin_user_id, p_second_admin_user_id, p_third_admin_user_id
   );
 
   if (
     select count(*)
     from public.platform_admin_grants g
-    where g.user_id in (p_first_admin_user_id, p_second_admin_user_id)
+    where g.user_id in (
+      p_first_admin_user_id,
+      p_second_admin_user_id,
+      p_third_admin_user_id
+    )
       and g.status = 'active'
       and g.permission in (
         'platform.control.grant',
@@ -941,7 +1027,7 @@ begin
         'platform.control.approve',
         'platform.audit.read'
       )
-  ) <> 8 then
+  ) <> 12 then
     raise exception 'initial administrator grant set is incomplete';
   end if;
 
@@ -952,7 +1038,11 @@ begin
   select
     'initial_control_admin_provisioned', null, target.user_id, permission.permission,
     p_reason, p_correlation_id, session_user::text, p_external_approval_reference
-  from (values (p_first_admin_user_id), (p_second_admin_user_id)) as target(user_id)
+  from (values
+    (p_first_admin_user_id),
+    (p_second_admin_user_id),
+    (p_third_admin_user_id)
+  ) as target(user_id)
   cross join (values
     ('platform.control.grant'),
     ('platform.control.revoke'),
@@ -963,31 +1053,33 @@ end;
 $$;
 
 revoke all on function public.has_platform_permission(text)
-  from public, anon, authenticated, service_role;
+  from public, anon, authenticated, service_role, authenticator;
+revoke all on function public.user_has_platform_permission(uuid, text)
+  from public, anon, authenticated, service_role, authenticator;
 revoke all on function public.has_fresh_platform_permission(text)
-  from public, anon, authenticated, service_role;
+  from public, anon, authenticated, service_role, authenticator;
 revoke all on function public.authorized_admin_audit_read(timestamptz, integer)
-  from public, anon, authenticated, service_role;
+  from public, anon, authenticated, service_role, authenticator;
 revoke all on function public.request_platform_admin_change(uuid, text, text, text, uuid)
-  from public, anon, authenticated, service_role;
+  from public, anon, authenticated, service_role, authenticator;
 revoke all on function public.approve_platform_admin_change_request(uuid, text, uuid)
-  from public, anon, authenticated, service_role;
+  from public, anon, authenticated, service_role, authenticator;
 revoke all on function public.reject_platform_admin_change_request(uuid, text, uuid)
-  from public, anon, authenticated, service_role;
+  from public, anon, authenticated, service_role, authenticator;
 revoke all on function public.grant_platform_permission(uuid, text, text, text)
-  from public, anon, authenticated, service_role;
+  from public, anon, authenticated, service_role, authenticator;
 revoke all on function public.revoke_platform_permission(uuid, text, text)
-  from public, anon, authenticated, service_role;
-revoke all on function public.provision_initial_platform_admin(uuid, uuid, text, text, uuid)
-  from public, anon, authenticated, service_role;
+  from public, anon, authenticated, service_role, authenticator;
+revoke all on function public.provision_initial_platform_admin(uuid, uuid, uuid, text, text, uuid)
+  from public, anon, authenticated, service_role, authenticator;
 revoke all on function public.log_admin_security_denial(text, uuid, uuid, text, text, uuid)
-  from public, anon, authenticated, service_role;
+  from public, anon, authenticated, service_role, authenticator;
 revoke all on function public.prevent_admin_audit_mutation()
-  from public, anon, authenticated, service_role;
+  from public, anon, authenticated, service_role, authenticator;
 revoke all on function public.prevent_platform_admin_grant_reactivation()
-  from public, anon, authenticated, service_role;
+  from public, anon, authenticated, service_role, authenticator;
 
-grant execute on function public.provision_initial_platform_admin(uuid, uuid, text, text, uuid)
+grant execute on function public.provision_initial_platform_admin(uuid, uuid, uuid, text, text, uuid)
   to postgres;
 
 grant execute on function public.has_platform_permission(text) to authenticated;
@@ -1000,6 +1092,7 @@ grant execute on function public.grant_platform_permission(uuid, text, text, tex
 grant execute on function public.revoke_platform_permission(uuid, text, text) to authenticated;
 
 alter function public.has_platform_permission(text) owner to admin_security_owner;
+alter function public.user_has_platform_permission(uuid, text) owner to admin_security_owner;
 alter function public.has_fresh_platform_permission(text) owner to admin_security_owner;
 alter function public.authorized_admin_audit_read(timestamptz, integer) owner to admin_security_owner;
 alter function public.request_platform_admin_change(uuid, text, text, text, uuid) owner to admin_security_owner;
@@ -1007,12 +1100,12 @@ alter function public.approve_platform_admin_change_request(uuid, text, uuid) ow
 alter function public.reject_platform_admin_change_request(uuid, text, uuid) owner to admin_security_owner;
 alter function public.grant_platform_permission(uuid, text, text, text) owner to admin_security_owner;
 alter function public.revoke_platform_permission(uuid, text, text) owner to admin_security_owner;
-alter function public.provision_initial_platform_admin(uuid, uuid, text, text, uuid)
+alter function public.provision_initial_platform_admin(uuid, uuid, uuid, text, text, uuid)
   owner to postgres;
 alter function public.handle_new_user() owner to postgres;
 
 revoke all on function public.handle_new_user()
-  from public, anon, authenticated, service_role;
+  from public, anon, authenticated, service_role, authenticator;
 revoke create on schema public from admin_security_owner;
 
 do $$
@@ -1057,6 +1150,44 @@ begin
     and c.relforcerowsecurity;
   if not v_valid then
     raise exception 'Protected table ownership or RLS configuration is invalid';
+  end if;
+  if exists (
+    select 1
+    from (values
+      ('platform_admin_grants', 'owner_full_access_grants'),
+      ('platform_admin_change_requests', 'owner_full_access_requests'),
+      ('platform_admin_change_request_approvals', 'owner_full_access_request_approvals'),
+      ('admin_audit_log', 'owner_full_access_audit'),
+      ('admin_bootstrap_state', 'owner_full_access_bootstrap_state')
+    ) expected(table_name, policy_name)
+    where not exists (
+      select 1
+      from pg_catalog.pg_policies p
+      where p.schemaname = 'public'
+        and p.tablename = expected.table_name
+        and p.policyname = expected.policy_name
+        and p.cmd = 'ALL'
+        and p.roles = array['admin_security_owner']::name[]
+    )
+  ) then
+    raise exception 'Protected-table RLS policies are not explicitly scoped';
+  end if;
+  if not exists (
+    select 1 from pg_catalog.pg_policies p
+    where p.schemaname = 'public'
+      and p.tablename = 'profiles'
+      and p.policyname = 'profiles_select_own'
+      and p.cmd = 'SELECT'
+      and p.roles = array['authenticated']::name[]
+  ) or not exists (
+    select 1 from pg_catalog.pg_policies p
+    where p.schemaname = 'public'
+      and p.tablename = 'profiles'
+      and p.policyname = 'profiles_update_full_name_self'
+      and p.cmd = 'UPDATE'
+      and p.roles = array['authenticated']::name[]
+  ) then
+    raise exception 'Profile SELECT/UPDATE policies are not explicitly scoped';
   end if;
 
   if exists (
@@ -1104,27 +1235,27 @@ begin
 
   if pg_catalog.has_function_privilege(
       'authenticated',
-      'public.provision_initial_platform_admin(uuid,uuid,text,text,uuid)'::pg_catalog.regprocedure,
+      'public.provision_initial_platform_admin(uuid,uuid,uuid,text,text,uuid)'::pg_catalog.regprocedure,
       'EXECUTE'
     )
     or pg_catalog.has_function_privilege(
       'anon',
-      'public.provision_initial_platform_admin(uuid,uuid,text,text,uuid)'::pg_catalog.regprocedure,
+      'public.provision_initial_platform_admin(uuid,uuid,uuid,text,text,uuid)'::pg_catalog.regprocedure,
       'EXECUTE'
     )
     or pg_catalog.has_function_privilege(
       'service_role',
-      'public.provision_initial_platform_admin(uuid,uuid,text,text,uuid)'::pg_catalog.regprocedure,
+      'public.provision_initial_platform_admin(uuid,uuid,uuid,text,text,uuid)'::pg_catalog.regprocedure,
       'EXECUTE'
     )
     or pg_catalog.has_function_privilege(
       'authenticator',
-      'public.provision_initial_platform_admin(uuid,uuid,text,text,uuid)'::pg_catalog.regprocedure,
+      'public.provision_initial_platform_admin(uuid,uuid,uuid,text,text,uuid)'::pg_catalog.regprocedure,
       'EXECUTE'
     )
     or not pg_catalog.has_function_privilege(
       'postgres',
-      'public.provision_initial_platform_admin(uuid,uuid,text,text,uuid)'::pg_catalog.regprocedure,
+      'public.provision_initial_platform_admin(uuid,uuid,uuid,text,text,uuid)'::pg_catalog.regprocedure,
       'EXECUTE'
     ) then
     raise exception 'Initial bootstrap EXECUTE grants are invalid';
@@ -1156,7 +1287,7 @@ begin
   select p.proowner = (select oid from pg_catalog.pg_roles where rolname = 'postgres')
     into v_valid
   from pg_catalog.pg_proc p
-  where p.oid = 'public.provision_initial_platform_admin(uuid,uuid,text,text,uuid)'::pg_catalog.regprocedure;
+  where p.oid = 'public.provision_initial_platform_admin(uuid,uuid,uuid,text,text,uuid)'::pg_catalog.regprocedure;
   if not v_valid then
     raise exception 'Bootstrap function owner is invalid';
   end if;
@@ -1170,6 +1301,7 @@ begin
   select count(*) into v_function_count
   from pg_catalog.pg_proc p
   where p.oid in (
+    'public.user_has_platform_permission(uuid,text)'::pg_catalog.regprocedure,
     'public.has_platform_permission(text)'::pg_catalog.regprocedure,
     'public.has_fresh_platform_permission(text)'::pg_catalog.regprocedure,
     'public.authorized_admin_audit_read(timestamptz,integer)'::pg_catalog.regprocedure,
@@ -1182,7 +1314,7 @@ begin
   )
     and p.proowner = v_owner
     and p.prosecdef;
-  if v_function_count <> 9 then
+  if v_function_count <> 10 then
     raise exception 'Security-definer function ownership is incomplete';
   end if;
   if pg_catalog.has_function_privilege(
@@ -1197,11 +1329,56 @@ begin
     ) then
     raise exception 'Application roles can directly write denial events';
   end if;
+  if pg_catalog.has_function_privilege(
+      'authenticated',
+      'public.user_has_platform_permission(uuid,text)'::pg_catalog.regprocedure,
+      'EXECUTE'
+    ) then
+    raise exception 'Application roles can query other users permission grants';
+  end if;
+  if exists (
+    select 1
+    from pg_catalog.pg_proc p
+    cross join lateral pg_catalog.aclexplode(
+      coalesce(p.proacl, pg_catalog.acldefault('f', p.proowner))
+    ) acl
+    where p.oid in (
+      'public.user_has_platform_permission(uuid,text)'::pg_catalog.regprocedure,
+      'public.has_platform_permission(text)'::pg_catalog.regprocedure,
+      'public.has_fresh_platform_permission(text)'::pg_catalog.regprocedure,
+      'public.authorized_admin_audit_read(timestamptz,integer)'::pg_catalog.regprocedure,
+      'public.request_platform_admin_change(uuid,text,text,text,uuid)'::pg_catalog.regprocedure,
+      'public.approve_platform_admin_change_request(uuid,text,uuid)'::pg_catalog.regprocedure,
+      'public.reject_platform_admin_change_request(uuid,text,uuid)'::pg_catalog.regprocedure,
+      'public.grant_platform_permission(uuid,text,text,text)'::pg_catalog.regprocedure,
+      'public.revoke_platform_permission(uuid,text,text)'::pg_catalog.regprocedure,
+      'public.provision_initial_platform_admin(uuid,uuid,uuid,text,text,uuid)'::pg_catalog.regprocedure,
+      'public.log_admin_security_denial(text,uuid,uuid,text,text,uuid)'::pg_catalog.regprocedure,
+      'public.handle_new_user()'::pg_catalog.regprocedure
+    )
+      and (
+        acl.grantee = 0
+        or pg_catalog.pg_get_userbyid(acl.grantee) in (
+          'anon', 'service_role', 'authenticator'
+        )
+        or (
+          pg_catalog.pg_get_userbyid(acl.grantee) = 'authenticated'
+          and p.oid in (
+            'public.provision_initial_platform_admin(uuid,uuid,uuid,text,text,uuid)'::pg_catalog.regprocedure,
+            'public.log_admin_security_denial(text,uuid,uuid,text,text,uuid)'::pg_catalog.regprocedure,
+            'public.handle_new_user()'::pg_catalog.regprocedure
+          )
+        )
+      )
+  ) then
+    raise exception 'Security-definer function ACLs contain unintended execution grants';
+  end if;
   if exists (
     select 1
     from pg_catalog.pg_proc p
     where p.prosecdef
       and p.oid in (
+        'public.user_has_platform_permission(uuid,text)'::pg_catalog.regprocedure,
         'public.has_platform_permission(text)'::pg_catalog.regprocedure,
         'public.has_fresh_platform_permission(text)'::pg_catalog.regprocedure,
         'public.authorized_admin_audit_read(timestamptz,integer)'::pg_catalog.regprocedure,
@@ -1210,7 +1387,7 @@ begin
         'public.reject_platform_admin_change_request(uuid,text,uuid)'::pg_catalog.regprocedure,
         'public.grant_platform_permission(uuid,text,text,text)'::pg_catalog.regprocedure,
         'public.revoke_platform_permission(uuid,text,text)'::pg_catalog.regprocedure,
-        'public.provision_initial_platform_admin(uuid,uuid,text,text,uuid)'::pg_catalog.regprocedure,
+        'public.provision_initial_platform_admin(uuid,uuid,uuid,text,text,uuid)'::pg_catalog.regprocedure,
         'public.handle_new_user()'::pg_catalog.regprocedure,
         'public.log_admin_security_denial(text,uuid,uuid,text,text,uuid)'::pg_catalog.regprocedure
       )

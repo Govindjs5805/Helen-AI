@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import time
@@ -9,6 +10,8 @@ from typing import Any
 import httpx
 import jwt
 from fastapi import Depends, Header, HTTPException
+
+logger = logging.getLogger(__name__)
 
 
 class AuthenticatedIdentity(dict):
@@ -106,7 +109,7 @@ async def validate_jwt_claims(token: str, expected_subject: str | None = None) -
         )
     except HTTPException:
         raise
-    except jwt.PyJWTError:
+    except (jwt.PyJWTError, KeyError, TypeError, ValueError, OverflowError):
         raise HTTPException(status_code=401, detail='The access token signature or claims are invalid.')
 
     now = int(time.time())
@@ -259,9 +262,19 @@ async def has_platform_permission(
                 json={'p_permission': permission},
             )
     except (httpx.TimeoutException, httpx.ConnectError, httpx.RequestError):
+        logger.warning(
+            'Platform permission check unavailable: actor=%s permission=%s',
+            identity.get('user_id', 'unknown'),
+            permission,
+        )
         raise HTTPException(status_code=403, detail='Platform authorization could not be verified.')
     if response.is_error:
         if response.status_code in (401, 403):
+            logger.warning(
+                'Platform permission denied: actor=%s permission=%s',
+                identity.get('user_id', 'unknown'),
+                permission,
+            )
             return False
         raise HTTPException(status_code=502, detail='Could not verify platform authorization.')
     try:
@@ -269,7 +282,18 @@ async def has_platform_permission(
     except (json.JSONDecodeError, ValueError, TypeError):
         raise HTTPException(status_code=403, detail='Platform authorization response is malformed.')
     if not isinstance(result, bool):
+        logger.warning(
+            'Platform permission response invalid: actor=%s permission=%s',
+            identity.get('user_id', 'unknown'),
+            permission,
+        )
         raise HTTPException(status_code=403, detail='Platform authorization response is malformed.')
+    if not result:
+        logger.warning(
+            'Platform permission denied: actor=%s permission=%s',
+            identity.get('user_id', 'unknown'),
+            permission,
+        )
     return result
 
 

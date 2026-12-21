@@ -7,6 +7,7 @@ import { useReadingTheme } from '@/context/ReadingThemeContext'
 import { QuickThoughtCapture } from '@/components/QuickThoughtCapture'
 import { ServiceWorkerUpdatePrompt } from '@/components/ServiceWorkerUpdatePrompt'
 import { useAuth } from '@/context/AuthContext'
+import { usePlatformDashboardPermission } from '@/hooks/usePlatformDashboardPermission'
 import { startSyncEngine, stopSyncEngine } from '@/sync/syncEngine'
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -15,6 +16,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   )
   const location = useLocation()
   const { session, profile } = useAuth()
+  const canAccessAdminDashboard = usePlatformDashboardPermission()
   const focusMode = location.pathname === '/focus'
   const { adhdEnabled } = useReadingTheme()
 
@@ -44,7 +46,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         ? 'bg-[#EEF4FC] text-slate-900 dark:bg-[#070D24] dark:text-white'
         : 'bg-background text-text'
     }`}>
-      {!focusMode && <Sidebar isOpen={isSidebarOpen} onClose={toggleSidebar} />}
+      {!focusMode && (
+        <Sidebar
+          isOpen={isSidebarOpen}
+          onClose={toggleSidebar}
+          canAccessAdminDashboard={canAccessAdminDashboard}
+        />
+      )}
 
       {/* Overlay for mobile when sidebar is open */}
       {!focusMode && isSidebarOpen && (
@@ -77,7 +85,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       {/* Mobile bottom tab bar */}
-      {!focusMode && <MobileBottomNav maxVisible={4} />}
+      {!focusMode && (
+        <MobileBottomNav
+          maxVisible={4}
+          canAccessAdminDashboard={canAccessAdminDashboard}
+        />
+      )}
       {!focusMode && adhdEnabled && <QuickThoughtCapture />}
       <ServiceWorkerUpdatePrompt />
     </div>

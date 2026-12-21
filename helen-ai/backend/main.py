@@ -17,6 +17,7 @@ from uuid import UUID
 
 import httpx
 from admin_auth import (
+    AuthenticatedIdentity,
     authenticated_identity,
     require_platform_permission,
     validate_supabase_bearer_token,
@@ -1991,6 +1992,204 @@ async def get_attention_admin_metrics(
         'parked_thoughts': totals[2],
         'planner_items': totals[3],
     }
+
+
+class AdminDashboardMetrics(BaseModel):
+    total_users: int = Field(ge=0)
+    students: int = Field(ge=0)
+    teachers: int = Field(ge=0)
+    parents: int = Field(ge=0)
+    verified_teachers: int | None
+    pending_teachers: int | None
+    teacher_verification_supported: bool
+    institutions_represented: int = Field(ge=0)
+
+
+class AdminActivityItem(BaseModel):
+    action: str
+    permission: str | None
+    created_at: str
+
+
+admin_dashboard_permission = require_platform_permission('platform.dashboard.read')
+admin_dashboard_metrics_permission = require_platform_permission(
+    'platform.metrics.read',
+    require_fresh=True,
+)
+admin_dashboard_audit_permission = require_platform_permission(
+    'platform.audit.read',
+    require_fresh=True,
+)
+ADMIN_DASHBOARD_COUNT_TABLES = frozenset({'profiles', 'teacher_profiles'})
+ADMIN_DASHBOARD_PAGE_SIZE = 500
+
+
+async def _admin_exact_row_count(
+    client: httpx.AsyncClient,
+    table: str,
+    filters: dict[str, str] | None = None,
+) -> int:
+    if table not in ADMIN_DASHBOARD_COUNT_TABLES:
+        raise ValueError('Unsupported admin dashboard table.')
+
+    headers = {
+        **service_headers(),
+        'Prefer': 'count=exact',
+        'Range': '0-0',
+    }
+    response = await request_supabase(
+        client,
+        'GET',
+        f"{required_env('SUPABASE_URL').rstrip('/')}/rest/v1/{table}",
+        params={'select': 'id', **(filters or {})},
+        headers=headers,
+    )
+    if response.is_error:
+        logger.warning('Could not count admin dashboard rows for table %s.', table)
+        raise HTTPException(status_code=502, detail='Admin dashboard metrics are unavailable.')
+    content_range = response.headers.get('content-range', '')
+    total = content_range.rsplit('/', 1)[-1]
+    if not total.isdigit():
+        logger.warning('Database returned an invalid admin dashboard count for table %s.', table)
+        raise HTTPException(status_code=502, detail='Admin dashboard metrics are unavailable.')
+    return int(total)
+
+
+async def _count_distinct_institutions(
+    client: httpx.AsyncClient,
+    teacher_profile_count: int,
+) -> int:
+    if teacher_profile_count == 0:
+        return 0
+
+    base_url = required_env('SUPABASE_URL').rstrip('/')
+    institutions: set[str] = set()
+    for offset in range(0, teacher_profile_count, ADMIN_DASHBOARD_PAGE_SIZE):
+        end = min(offset + ADMIN_DASHBOARD_PAGE_SIZE, teacher_profile_count) - 1
+        response = await request_supabase(
+            client,
+            'GET',
+            f'{base_url}/rest/v1/teacher_profiles',
+            params={'select': 'institute_name', 'order': 'id.asc'},
+            headers={
+                **service_headers(),
+                'Range-Unit': 'items',
+                'Range': f'{offset}-{end}',
+            },
+        )
+        if response.is_error:
+            logger.warning('Could not load institution names for admin dashboard aggregation.')
+            raise HTTPException(status_code=502, detail='Admin dashboard metrics are unavailable.')
+        try:
+            rows = response.json()
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=502, detail='Admin dashboard metrics are unavailable.')
+        expected_rows = end - offset + 1
+        if not isinstance(rows, list) or len(rows) != expected_rows:
+            logger.warning('Database returned an incomplete admin dashboard institution page.')
+            raise HTTPException(status_code=502, detail='Admin dashboard metrics are unavailable.')
+        for row in rows:
+            if not isinstance(row, dict):
+                logger.warning('Database returned a malformed institution row for admin dashboard aggregation.')
+                raise HTTPException(status_code=502, detail='Admin dashboard metrics are unavailable.')
+            name = row.get('institute_name')
+            if name is None:
+                continue
+            if not isinstance(name, str):
+                logger.warning('Database returned an invalid institution name for admin dashboard aggregation.')
+                raise HTTPException(status_code=502, detail='Admin dashboard metrics are unavailable.')
+            normalized_name = name.strip().casefold()
+            if normalized_name:
+                institutions.add(normalized_name)
+    return len(institutions)
+
+
+async def load_admin_dashboard_metrics() -> AdminDashboardMetrics:
+    async with httpx.AsyncClient(timeout=30) as client:
+        total_users, students, teachers, parents, teacher_profile_count = await asyncio.gather(
+            _admin_exact_row_count(client, 'profiles'),
+            _admin_exact_row_count(client, 'profiles', {'role': 'eq.student'}),
+            _admin_exact_row_count(client, 'profiles', {'role': 'eq.teacher'}),
+            _admin_exact_row_count(client, 'profiles', {'role': 'eq.parent'}),
+            _admin_exact_row_count(client, 'teacher_profiles'),
+        )
+        institutions_represented = await _count_distinct_institutions(
+            client,
+            teacher_profile_count,
+        )
+
+    return AdminDashboardMetrics(
+        total_users=total_users,
+        students=students,
+        teachers=teachers,
+        parents=parents,
+        verified_teachers=None,
+        pending_teachers=None,
+        teacher_verification_supported=False,
+        institutions_represented=institutions_represented,
+    )
+
+
+@app.get('/admin/dashboard', response_model=AdminDashboardMetrics)
+async def get_admin_dashboard(
+    _dashboard_identity: AuthenticatedIdentity = Depends(admin_dashboard_permission),
+    _metrics_identity: AuthenticatedIdentity = Depends(admin_dashboard_metrics_permission),
+) -> AdminDashboardMetrics:
+    return await load_admin_dashboard_metrics()
+
+
+@app.get('/admin/dashboard/activity', response_model=list[AdminActivityItem])
+async def get_admin_dashboard_activity(
+    identity: AuthenticatedIdentity = Depends(admin_dashboard_permission),
+    _audit_identity: AuthenticatedIdentity = Depends(admin_dashboard_audit_permission),
+) -> list[AdminActivityItem]:
+    since = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+    base_url = required_env('SUPABASE_URL').rstrip('/')
+    anon_key = required_env('SUPABASE_ANON_KEY')
+    async with httpx.AsyncClient(timeout=15) as client:
+        response = await request_supabase(
+            client,
+            'POST',
+            f'{base_url}/rest/v1/rpc/authorized_admin_audit_read',
+            retry_connection=False,
+            json={'p_since': since, 'p_limit': 10},
+            headers={
+                'apikey': anon_key,
+                'Authorization': f"Bearer {identity['access_token']}",
+                'Content-Type': 'application/json',
+            },
+        )
+    if response.is_error:
+        if response.status_code in (401, 403):
+            raise HTTPException(status_code=403, detail='Administrative activity requires audit-read permission.')
+        logger.warning('Could not load recent administrative activity.')
+        raise HTTPException(status_code=502, detail='Administrative activity is unavailable.')
+    try:
+        rows = response.json()
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=502, detail='Administrative activity is unavailable.')
+    if not isinstance(rows, list):
+        raise HTTPException(status_code=502, detail='Administrative activity is unavailable.')
+
+    activity: list[AdminActivityItem] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            raise HTTPException(status_code=502, detail='Administrative activity is unavailable.')
+        action = row.get('action')
+        permission = row.get('permission')
+        created_at = row.get('created_at')
+        if (
+            not isinstance(action, str)
+            or not isinstance(created_at, str)
+            or (permission is not None and not isinstance(permission, str))
+        ):
+            raise HTTPException(status_code=502, detail='Administrative activity is unavailable.')
+        activity.append(AdminActivityItem(
+            action=action,
+            permission=permission,
+            created_at=created_at,
+        ))
+    return activity
 
 
 @app.get('/documents')

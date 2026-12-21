@@ -11,6 +11,7 @@ import {
   ChartNoAxesCombined,
   Files,
   House,
+  LayoutDashboard,
   NotebookPen,
   SlidersHorizontal,
   Timer,
@@ -48,6 +49,12 @@ const NAV_ITEMS = {
     { href: '/users', label: 'Users', icon: UsersIcon },
     { href: '/reports', label: 'Reports', icon: ReportsIcon },
   ],
+}
+
+const ADMIN_DASHBOARD_ITEM = {
+  href: '/admin/dashboard',
+  label: 'Platform Admin',
+  icon: LayoutDashboard,
 }
 
 function HomeIcon({ className }: { className?: string }) {
@@ -134,7 +141,15 @@ function XIcon({ className }: { className?: string }) {
   )
 }
 
-export function Sidebar({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
+export function Sidebar({
+  isOpen,
+  onClose,
+  canAccessAdminDashboard,
+}: {
+  isOpen: boolean
+  onClose: () => void
+  canAccessAdminDashboard: boolean
+}) {
   const { profile } = useAuth()
   const location = useLocation()
   const prefersReducedMotion = useReducedMotion()
@@ -148,9 +163,12 @@ export function Sidebar({ isOpen, onClose }: { isOpen: boolean; onClose: () => v
       }))
     : []
   const baseItems = NAV_ITEMS[role as keyof typeof NAV_ITEMS] || NAV_ITEMS.student
-  const items = role === 'student'
+  const roleItems = role === 'student'
     ? [...baseItems.slice(0, 3), ...featureItems, ...baseItems.slice(3)]
     : baseItems
+  const items = canAccessAdminDashboard
+    ? [...roleItems, ADMIN_DASHBOARD_ITEM]
+    : roleItems
   const isTeacher = role === 'teacher'
 
   const handleLinkClick = () => {

@@ -8,7 +8,7 @@ import { Link } from 'react-router-dom'
 import { useReadingTheme } from '@/context/ReadingThemeContext'
 import { attentionRequest } from '@/services/attentionApi'
 import type { StudentProfile } from '@/types'
-import { AdminAttentionMetrics, ParentAttentionView } from '@/components/AttentionSharingViews'
+import { ParentAttentionView } from '@/components/AttentionSharingViews'
 import { AdhdHome } from '@/components/adhd/AdhdHome'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { activityRepo } from '@/db/repositories/activityRepo'
@@ -391,7 +391,7 @@ export function Dashboard() {
             Welcome back, {profile?.full_name || session.user.email}
           </h1>
           <div className="mt-8">
-            {profile?.role === 'parent' ? <ParentAttentionView /> : profile?.role === 'admin' ? <AdminAttentionMetrics /> : null}
+            {profile?.role === 'parent' ? <ParentAttentionView /> : null}
           </div>
       </main>
     )

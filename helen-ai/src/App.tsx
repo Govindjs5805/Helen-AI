@@ -33,6 +33,8 @@ import { TranscribeMedia } from '@/pages/hearing/TranscribeMedia'
 import { LiveCaptions } from '@/pages/hearing/LiveCaptions'
 import { ConversationMode } from '@/pages/hearing/ConversationMode'
 import { AdminDashboard } from '@/pages/admin/AdminDashboard'
+import { VerificationCenter } from '@/pages/verification/VerificationCenter'
+import { AdminVerification } from '@/pages/admin/AdminVerification'
 
 function RootRedirect() {
   const { session, profile, loading } = useAuth()
@@ -86,6 +88,26 @@ export default function App() {
           <RequireSession>
             <AppShell>
               <AdminDashboard />
+            </AppShell>
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/admin/verification"
+        element={
+          <RequireSession>
+            <AppShell>
+              <AdminVerification />
+            </AppShell>
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/verification"
+        element={
+          <RequireSession>
+            <AppShell>
+              <VerificationCenter />
             </AppShell>
           </RequireSession>
         }

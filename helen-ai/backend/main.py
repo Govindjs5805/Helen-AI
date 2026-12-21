@@ -27,6 +27,7 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, 
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
+from verification_routes import router as verification_router
 
 load_dotenv(Path(__file__).resolve().parent / '.env')
 logger = logging.getLogger(__name__)
@@ -525,6 +526,7 @@ app = FastAPI(
     version='1.0.0',
     root_path=os.getenv('FASTAPI_ROOT_PATH', '').rstrip('/'),
 )
+app.include_router(verification_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[

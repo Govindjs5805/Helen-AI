@@ -4,7 +4,7 @@ import { useAuth } from '@/context/AuthContext'
 import { useAccessibilityProfile } from '@/hooks/useAccessibilityProfile'
 import { featuresFor } from '@/features'
 import { LogoutButton } from '@/components/LogoutButton'
-import { BookOpen, LayoutDashboard, Timer } from 'lucide-react'
+import { BadgeCheck, BookOpen, LayoutDashboard, Timer } from 'lucide-react'
 
 const NAV_ITEMS = {
   student: [
@@ -22,6 +22,7 @@ const NAV_ITEMS = {
     { href: '/classrooms', label: 'Classrooms', icon: ClassroomsIcon },
     { href: '/assignments', label: 'Assign', icon: AssignmentsIcon },
     { href: '/student-progress', label: 'More', icon: ProgressIcon },
+    { href: '/verification', label: 'Verification', icon: BadgeCheck },
   ],
   parent: [
     { href: '/dashboard', label: 'Home', icon: HomeIcon },
@@ -38,6 +39,11 @@ const ADMIN_DASHBOARD_ITEM = {
   href: '/admin/dashboard',
   label: 'Platform Admin',
   icon: LayoutDashboard,
+}
+const ADMIN_VERIFICATION_ITEM = {
+  href: '/admin/verification',
+  label: 'Review',
+  icon: BadgeCheck,
 }
 
 function HomeIcon({ className }: { className?: string }) {
@@ -145,9 +151,11 @@ function OverflowIcon({ className }: { className?: string }) {
 export function MobileBottomNav({
   maxVisible = 4,
   canAccessAdminDashboard,
+  canAccessVerificationManagement,
 }: {
   maxVisible?: number
   canAccessAdminDashboard: boolean
+  canAccessVerificationManagement: boolean
 }) {
   const { profile } = useAuth()
   const location = useLocation()
@@ -165,9 +173,11 @@ export function MobileBottomNav({
   const roleItems = role === 'student'
     ? [...baseItems.slice(0, 3), ...featureItems, ...baseItems.slice(3)]
     : baseItems
-  const items = canAccessAdminDashboard
-    ? [...roleItems, ADMIN_DASHBOARD_ITEM]
-    : roleItems
+  const items = [
+    ...roleItems,
+    ...(canAccessAdminDashboard ? [ADMIN_DASHBOARD_ITEM] : []),
+    ...(canAccessVerificationManagement ? [ADMIN_VERIFICATION_ITEM] : []),
+  ]
 
   // On phones the sidebar footer is hidden, so teachers need a visible More
   // menu for their profile, theme toggle, and logout action.

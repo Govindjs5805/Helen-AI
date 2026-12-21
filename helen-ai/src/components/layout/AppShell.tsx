@@ -8,6 +8,7 @@ import { QuickThoughtCapture } from '@/components/QuickThoughtCapture'
 import { ServiceWorkerUpdatePrompt } from '@/components/ServiceWorkerUpdatePrompt'
 import { useAuth } from '@/context/AuthContext'
 import { usePlatformDashboardPermission } from '@/hooks/usePlatformDashboardPermission'
+import { usePlatformVerificationAccess } from '@/hooks/usePlatformVerificationAccess'
 import { startSyncEngine, stopSyncEngine } from '@/sync/syncEngine'
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -17,6 +18,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const location = useLocation()
   const { session, profile } = useAuth()
   const canAccessAdminDashboard = usePlatformDashboardPermission()
+  const canAccessVerificationManagement = usePlatformVerificationAccess()
   const focusMode = location.pathname === '/focus'
   const { adhdEnabled } = useReadingTheme()
 
@@ -51,6 +53,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           isOpen={isSidebarOpen}
           onClose={toggleSidebar}
           canAccessAdminDashboard={canAccessAdminDashboard}
+          canAccessVerificationManagement={canAccessVerificationManagement}
         />
       )}
 
@@ -89,6 +92,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <MobileBottomNav
           maxVisible={4}
           canAccessAdminDashboard={canAccessAdminDashboard}
+          canAccessVerificationManagement={canAccessVerificationManagement}
         />
       )}
       {!focusMode && adhdEnabled && <QuickThoughtCapture />}

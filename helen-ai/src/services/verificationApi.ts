@@ -56,6 +56,17 @@ export interface InstitutionAdminAssignment {
   assigned_at: string
 }
 
+export interface InstitutionAdminChangeRequest {
+  request_id: string
+  institution_id: string
+  action: 'assign' | 'revoke'
+  target_user_id: string
+  requester_user_id: string
+  request_reason: string
+  approval_count: number
+  created_at: string
+}
+
 export interface VerificationAuditEntry {
   actor_user_id: string | null
   target_type: string
@@ -175,6 +186,25 @@ export const getInstitutionAdmins = (token: string, institutionId: string) =>
     token,
   )
 
+export const getInstitutionAdminChangeRequests = (token: string, signal?: AbortSignal) =>
+  attentionRequest<InstitutionAdminChangeRequest[]>(
+    '/admin/verification/institution-admin-requests',
+    token,
+    { signal },
+  )
+
+export const decideInstitutionAdminChangeRequest = (
+  token: string,
+  requestId: string,
+  decision: 'approved' | 'rejected',
+  reason: string,
+) =>
+  attentionRequest<{ request_id: string; decision: string }>(
+    `/admin/verification/institution-admin-requests/${requestId}/decision`,
+    token,
+    jsonBody({ decision, reason }),
+  )
+
 export const getReviewDocuments = (
   token: string,
   ownerType: 'teacher_application' | 'institution',
@@ -240,7 +270,7 @@ export const assignInstitutionAdmin = (
   userId: string,
   reason: string,
 ) =>
-  attentionRequest<{ assignment_id: string }>(
+  attentionRequest<{ request_id: string; status: string }>(
     `/admin/verification/institutions/${institutionId}/admins`,
     token,
     jsonBody({ user_id: userId, reason }),
@@ -252,7 +282,7 @@ export const revokeInstitutionAdmin = (
   userId: string,
   reason: string,
 ) =>
-  attentionRequest<{ assignment_id: string; status: string }>(
+  attentionRequest<{ request_id: string; status: string }>(
     `/admin/verification/institutions/${institutionId}/admins/${userId}/revoke`,
     token,
     jsonBody({ reason }),

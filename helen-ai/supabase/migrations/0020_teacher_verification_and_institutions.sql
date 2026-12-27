@@ -257,6 +257,19 @@ create unique index institution_admins_one_active_assignment
 create index institution_admins_user_idx
   on public.institution_admins (user_id, institution_id)
   where revoked_at is null;
+create table public.institution_admin_change_requests (
+  request_id uuid primary key
+    references public.platform_admin_change_requests(request_id) on delete restrict,
+  institution_id uuid not null references public.institutions(id) on delete restrict,
+  target_user_id uuid not null references auth.users(id) on delete restrict,
+  action text not null check (action in ('assign', 'revoke')),
+  created_at timestamptz not null default now()
+);
+create index institution_admin_change_requests_institution_idx
+  on public.institution_admin_change_requests (institution_id, action, created_at desc);
+create index teacher_profiles_institution_verification_idx
+  on public.teacher_profiles (institution_id, verification_status, id)
+  where institution_id is not null;
 
 create table public.institution_teacher_invitations (
   id uuid primary key default gen_random_uuid(),
@@ -321,6 +334,8 @@ alter table public.teacher_verification_applications enable row level security;
 alter table public.teacher_verification_applications force row level security;
 alter table public.institution_admins enable row level security;
 alter table public.institution_admins force row level security;
+alter table public.institution_admin_change_requests enable row level security;
+alter table public.institution_admin_change_requests force row level security;
 alter table public.institution_teacher_invitations enable row level security;
 alter table public.institution_teacher_invitations force row level security;
 alter table public.verification_documents enable row level security;
@@ -330,6 +345,7 @@ alter table public.verification_audit_log force row level security;
 
 revoke all on public.institutions, public.teacher_profiles,
   public.teacher_verification_applications, public.institution_admins,
+  public.institution_admin_change_requests,
   public.institution_teacher_invitations, public.verification_documents,
   public.verification_audit_log
   from public, anon, authenticated, service_role, authenticator;
@@ -339,6 +355,7 @@ grant select on public.institutions, public.teacher_profiles,
   to authenticated;
 grant select on public.institutions, public.teacher_profiles,
   public.teacher_verification_applications, public.institution_admins,
+  public.institution_admin_change_requests,
   public.institution_teacher_invitations, public.verification_documents,
   public.verification_audit_log to service_role;
 grant select on public.profiles to admin_security_owner;
@@ -346,6 +363,7 @@ grant select, update (verification_status, institution_id, verification_reason, 
   on public.teacher_profiles to admin_security_owner;
 grant select, insert, update on public.institutions,
   public.teacher_verification_applications, public.institution_admins,
+  public.institution_admin_change_requests,
   public.institution_teacher_invitations to admin_security_owner;
 grant select, insert on public.verification_documents, public.verification_audit_log
   to admin_security_owner;
@@ -469,6 +487,9 @@ create policy phase6_owner_teacher_applications
   using (true) with check (true);
 create policy phase6_owner_institution_admins
   on public.institution_admins for all to admin_security_owner using (true) with check (true);
+create policy phase6_owner_institution_admin_change_requests
+  on public.institution_admin_change_requests for all to admin_security_owner
+  using (true) with check (true);
 create policy phase6_owner_institution_invites
   on public.institution_teacher_invitations for all to admin_security_owner
   using (true) with check (true);
@@ -611,6 +632,9 @@ $$;
 create trigger verification_audit_append_only
   before update or delete on public.verification_audit_log
   for each row execute function public.prevent_verification_audit_mutation();
+create trigger verification_audit_prevent_truncate
+  before truncate on public.verification_audit_log
+  for each statement execute function public.prevent_verification_audit_mutation();
 revoke all on function public.prevent_verification_audit_mutation()
   from public, anon, authenticated, service_role, authenticator;
 
@@ -1321,6 +1345,403 @@ begin
 end;
 $$;
 
+create or replace function public.apply_institution_admin_change_request(
+  p_request_id uuid,
+  p_decision_reason text,
+  p_correlation_id uuid
+)
+returns void
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+declare
+  v_actor uuid := auth.uid();
+  v_request public.platform_admin_change_requests%rowtype;
+  v_change public.institution_admin_change_requests%rowtype;
+  v_institution_status text;
+  v_assignment_id uuid;
+  v_approval_count integer;
+  v_valid_approver_count integer;
+begin
+  select * into v_request
+  from public.platform_admin_change_requests r
+  where r.request_id = p_request_id
+  for update;
+  select * into v_change
+  from public.institution_admin_change_requests c
+  where c.request_id = p_request_id;
+
+  if v_request.request_id is null
+    or v_change.request_id is null
+    or v_request.permission <> 'platform.institution.admin.manage'
+    or v_request.target_user_id <> v_change.target_user_id
+    or (v_change.action = 'assign' and v_request.change_type <> 'grant_permission')
+    or (v_change.action = 'revoke' and v_request.change_type <> 'revoke_permission') then
+    perform public.log_admin_security_denial(
+      'institution_admin_change', v_actor, v_request.target_user_id,
+      v_request.permission, 'invalid_request_mapping', p_correlation_id
+    );
+    raise exception 'institution administrator approval request is invalid';
+  end if;
+  if not public.user_has_platform_permission(
+    v_request.requester_user_id,
+    'platform.institution.admin.manage'
+  ) then
+    perform public.log_admin_security_denial(
+      'institution_admin_change', v_actor, v_change.target_user_id,
+      v_request.permission, 'requester_management_permission_revoked', p_correlation_id
+    );
+    raise exception 'requester no longer has institution administrator management permission';
+  end if;
+
+  select pg_catalog.count(*),
+         pg_catalog.count(*) filter (
+           where a.approver_user_id <> v_request.requester_user_id
+             and a.approver_user_id <> v_request.target_user_id
+             and public.user_has_platform_permission(
+               a.approver_user_id, 'platform.control.approve'
+             )
+         )
+  into v_approval_count, v_valid_approver_count
+  from public.platform_admin_change_request_approvals a
+  where a.request_id = p_request_id;
+  if v_approval_count <> 2 or v_valid_approver_count <> 2 then
+    perform public.log_admin_security_denial(
+      'institution_admin_change', v_actor, v_change.target_user_id,
+      v_request.permission, 'two_current_distinct_approvers_required', p_correlation_id
+    );
+    raise exception 'two distinct currently authorized approvers are required';
+  end if;
+
+  select i.status into v_institution_status
+  from public.institutions i
+  where i.id = v_change.institution_id
+  for update;
+  if v_institution_status is null
+    or (v_change.action = 'assign' and v_institution_status <> 'approved') then
+    perform public.log_admin_security_denial(
+      'institution_admin_change', v_actor, v_change.target_user_id,
+      v_request.permission, 'institution_not_eligible', p_correlation_id
+    );
+    raise exception 'institution is unavailable for this administrator change';
+  end if;
+
+  if v_change.action = 'assign' then
+    if not exists (
+      select 1 from public.profiles p where p.id = v_change.target_user_id
+    ) or exists (
+      select 1 from public.institution_admins ia
+      where ia.institution_id = v_change.institution_id
+        and ia.user_id = v_change.target_user_id
+        and ia.revoked_at is null
+    ) then
+      perform public.log_admin_security_denial(
+        'institution_admin_change', v_actor, v_change.target_user_id,
+        v_request.permission, 'assignment_target_not_eligible', p_correlation_id
+      );
+      raise exception 'target account is missing or is already an institution administrator';
+    end if;
+    insert into public.institution_admins (institution_id, user_id, assigned_by)
+    values (v_change.institution_id, v_change.target_user_id, v_request.requester_user_id)
+    returning id into v_assignment_id;
+    insert into public.verification_audit_log (
+      actor_user_id, target_type, target_id, action, previous_status, new_status,
+      reason, correlation_id
+    ) values (
+      v_actor, 'institution_admin', v_assignment_id, 'institution_admin_assigned',
+      null, 'active', pg_catalog.btrim(p_decision_reason), p_correlation_id
+    );
+    insert into public.admin_audit_log (
+      action, actor_user_id, target_user_id, permission, reason, correlation_id
+    ) values (
+      'institution_admin_assigned', v_actor, v_change.target_user_id,
+      v_request.permission, pg_catalog.btrim(p_decision_reason), p_correlation_id
+    );
+  else
+    update public.institution_admins
+    set revoked_by = v_actor,
+        revoked_at = now(),
+        revoke_reason = pg_catalog.btrim(p_decision_reason)
+    where institution_id = v_change.institution_id
+      and user_id = v_change.target_user_id
+      and revoked_at is null
+    returning id into v_assignment_id;
+    if v_assignment_id is null then
+      perform public.log_admin_security_denial(
+        'institution_admin_change', v_actor, v_change.target_user_id,
+        v_request.permission, 'active_assignment_not_found', p_correlation_id
+      );
+      raise exception 'active institution administrator assignment not found';
+    end if;
+    insert into public.verification_audit_log (
+      actor_user_id, target_type, target_id, action, previous_status, new_status,
+      reason, correlation_id
+    ) values (
+      v_actor, 'institution_admin', v_assignment_id, 'institution_admin_revoked',
+      'active', 'revoked', pg_catalog.btrim(p_decision_reason), p_correlation_id
+    );
+    insert into public.admin_audit_log (
+      action, actor_user_id, target_user_id, permission, reason, correlation_id
+    ) values (
+      'institution_admin_revoked', v_actor, v_change.target_user_id,
+      v_request.permission, pg_catalog.btrim(p_decision_reason), p_correlation_id
+    );
+  end if;
+end;
+$$;
+
+create or replace function public.approve_platform_admin_change_request(
+  p_request_id uuid,
+  p_reason text,
+  p_correlation_id uuid default gen_random_uuid()
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+declare
+  v_actor uuid := auth.uid();
+  v_request public.platform_admin_change_requests%rowtype;
+  v_change public.institution_admin_change_requests%rowtype;
+  v_approval_count integer;
+  v_control_count integer;
+begin
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('platform_admin_control'));
+  if v_actor is null or not public.has_fresh_platform_permission('platform.control.approve') then
+    perform public.log_admin_security_denial(
+      'approval', v_actor, null, 'platform.control.approve',
+      'fresh_mfa_or_approval_permission_denied', p_correlation_id
+    );
+    raise exception 'permission denied';
+  end if;
+  if nullif(pg_catalog.btrim(p_reason), '') is null
+    or pg_catalog.length(p_reason) > 500
+    or p_reason ~* '(bearer[[:space:]]+[[:alnum:]_.-]+|eyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{8,}|(password|token|secret|api[_-]?key)[[:space:]]*[:=])' then
+    perform public.log_admin_security_denial(
+      'approval', v_actor, null, 'platform.control.approve', 'invalid_decision_reason',
+      p_correlation_id
+    );
+    raise exception 'a concise approval reason is required';
+  end if;
+
+  select * into v_request
+  from public.platform_admin_change_requests r
+  where r.request_id = p_request_id
+  for update;
+  if v_request.request_id is null then
+    perform public.log_admin_security_denial(
+      'approval', v_actor, null, null, 'request_not_found', p_correlation_id
+    );
+    raise exception 'change request not found';
+  end if;
+  if v_request.status <> 'pending' then
+    perform public.log_admin_security_denial(
+      'approval', v_actor, v_request.target_user_id, v_request.permission,
+      'request_not_pending', p_correlation_id
+    );
+    raise exception 'change request is no longer pending';
+  end if;
+  if v_actor = v_request.requester_user_id then
+    perform public.log_admin_security_denial(
+      'approval', v_actor, v_request.target_user_id, v_request.permission,
+      'requester_cannot_approve', p_correlation_id
+    );
+    raise exception 'requester cannot approve their own request';
+  end if;
+  if v_actor = v_request.target_user_id then
+    perform public.log_admin_security_denial(
+      'approval', v_actor, v_request.target_user_id, v_request.permission,
+      'target_cannot_approve', p_correlation_id
+    );
+    raise exception 'target cannot approve their own privilege change';
+  end if;
+  if exists (
+    select 1 from public.platform_admin_change_request_approvals a
+    where a.request_id = p_request_id and a.approver_user_id = v_actor
+  ) then
+    perform public.log_admin_security_denial(
+      'approval', v_actor, v_request.target_user_id, v_request.permission,
+      'duplicate_approval', p_correlation_id
+    );
+    raise exception 'duplicate approval';
+  end if;
+  select * into v_change
+  from public.institution_admin_change_requests c
+  where c.request_id = p_request_id;
+  if (v_request.permission = 'platform.institution.admin.manage'
+      and (v_change.request_id is null
+        or v_request.target_user_id <> v_change.target_user_id
+        or (v_change.action = 'assign' and v_request.change_type <> 'grant_permission')
+        or (v_change.action = 'revoke' and v_request.change_type <> 'revoke_permission')))
+    or (v_change.request_id is not null
+      and v_request.permission <> 'platform.institution.admin.manage') then
+    perform public.log_admin_security_denial(
+      'approval', v_actor, v_request.target_user_id, v_request.permission,
+      'institution_change_mapping_invalid', p_correlation_id
+    );
+    raise exception 'institution administrator request mapping is invalid';
+  end if;
+
+  insert into public.platform_admin_change_request_approvals
+    (request_id, approver_user_id, auth_time, reason)
+  values (p_request_id, v_actor, (auth.jwt() ->> 'auth_time')::bigint, p_reason);
+  insert into public.admin_audit_log
+    (action, actor_user_id, target_user_id, permission, reason, correlation_id)
+  values ('approval_recorded', v_actor, v_request.target_user_id, v_request.permission,
+          p_reason, p_correlation_id);
+
+  select count(*) into v_approval_count
+  from public.platform_admin_change_request_approvals a
+  where a.request_id = p_request_id;
+  if v_approval_count > v_request.required_approvals then
+    perform public.log_admin_security_denial(
+      'approval', v_actor, v_request.target_user_id, v_request.permission,
+      'approval_count_exceeded', p_correlation_id
+    );
+    raise exception 'approval count exceeded';
+  end if;
+  if v_approval_count = v_request.required_approvals then
+    if v_request.change_type = 'revoke_permission' then
+      if not public.user_has_platform_permission(
+        v_request.requester_user_id, 'platform.control.revoke'
+      ) then
+        perform public.log_admin_security_denial(
+          'approval', v_actor, v_request.target_user_id, v_request.permission,
+          'requester_permission_revoked', p_correlation_id
+        );
+        raise exception 'requester no longer has the required permission';
+      end if;
+    elsif not public.user_has_platform_permission(
+      v_request.requester_user_id, 'platform.control.grant'
+    ) then
+      perform public.log_admin_security_denial(
+        'approval', v_actor, v_request.target_user_id, v_request.permission,
+        'requester_permission_revoked', p_correlation_id
+      );
+      raise exception 'requester no longer has the required permission';
+    end if;
+
+    if v_change.request_id is not null then
+      perform public.apply_institution_admin_change_request(
+        p_request_id, p_reason, p_correlation_id
+      );
+    elsif v_request.change_type = 'revoke_permission' then
+      update public.platform_admin_grants
+      set status = 'revoked',
+          revoked_by = v_actor,
+          revoked_at = now(),
+          revoke_reason = p_reason
+      where user_id = v_request.target_user_id
+        and permission = v_request.permission
+        and status = 'active';
+      if not found then
+        perform public.log_admin_security_denial(
+          'revocation', v_actor, v_request.target_user_id, v_request.permission,
+          'active_grant_not_found', p_correlation_id
+        );
+        raise exception 'active grant not found';
+      end if;
+      select count(*) into v_control_count
+      from (
+        select g.user_id
+        from public.platform_admin_grants g
+        where g.status = 'active'
+          and g.permission in (
+            'platform.control.grant',
+            'platform.control.revoke',
+            'platform.control.approve',
+            'platform.audit.read'
+          )
+        group by g.user_id
+        having count(distinct g.permission) = 4
+      ) control_admins;
+      if v_control_count < 3 then
+        perform public.log_admin_security_denial(
+          'revocation', v_actor, v_request.target_user_id, v_request.permission,
+          'minimum_control_admin_invariant', p_correlation_id
+        );
+        raise exception 'revocation would violate the minimum three-control-admin invariant';
+      end if;
+      insert into public.admin_audit_log
+        (action, actor_user_id, target_user_id, permission, reason, correlation_id)
+      values ('permission_revoked', v_actor, v_request.target_user_id, v_request.permission,
+              p_reason, p_correlation_id);
+    else
+      if exists (
+        select 1 from public.platform_admin_grants g
+        where g.user_id = v_request.target_user_id
+          and g.permission = v_request.permission
+          and g.status = 'active'
+      ) then
+        perform public.log_admin_security_denial(
+          'grant', v_actor, v_request.target_user_id, v_request.permission,
+          'active_grant_already_exists', p_correlation_id
+        );
+        raise exception 'active grant already exists';
+      end if;
+      insert into public.platform_admin_grants
+        (user_id, permission, grantor, grant_reason, grant_source)
+      values (v_request.target_user_id, v_request.permission, v_actor,
+              v_request.request_reason, 'change_request');
+      insert into public.admin_audit_log
+        (action, actor_user_id, target_user_id, permission, reason, correlation_id)
+      values ('permission_granted', v_actor, v_request.target_user_id, v_request.permission,
+              p_reason, p_correlation_id);
+    end if;
+    update public.platform_admin_change_requests
+    set status = 'approved',
+        decision_reason = p_reason,
+        decided_at = now(),
+        decided_by = v_actor
+    where request_id = p_request_id;
+  end if;
+  return p_request_id;
+end;
+$$;
+
+create or replace function public.list_institution_admin_change_requests()
+returns table (
+  request_id uuid,
+  institution_id uuid,
+  action text,
+  target_user_id uuid,
+  requester_user_id uuid,
+  request_reason text,
+  approval_count bigint,
+  created_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+begin
+  if auth.uid() is null
+    or not public.has_fresh_platform_permission('platform.control.approve') then
+    raise exception 'fresh approval permission required' using errcode = '42501';
+  end if;
+  return query
+  select r.request_id, c.institution_id, c.action, c.target_user_id,
+         r.requester_user_id, r.request_reason,
+         (select count(*) from public.platform_admin_change_request_approvals a
+          where a.request_id = r.request_id),
+         r.created_at
+  from public.platform_admin_change_requests r
+  join public.institution_admin_change_requests c on c.request_id = r.request_id
+  where r.status = 'pending'
+    and r.permission = 'platform.institution.admin.manage'
+    and r.requester_user_id <> auth.uid()
+    and r.target_user_id <> auth.uid()
+    and not exists (
+      select 1 from public.platform_admin_change_request_approvals a
+      where a.request_id = r.request_id and a.approver_user_id = auth.uid()
+    )
+  order by r.created_at;
+end;
+$$;
+
 create or replace function public.assign_institution_admin(
   p_institution_id uuid,
   p_user_id uuid,
@@ -1334,37 +1755,72 @@ set search_path = pg_catalog, pg_temp
 as $$
 declare
   v_actor uuid := auth.uid();
-  v_assignment_id uuid;
+  v_request_id uuid;
+  v_institution_status text;
+  v_correlation_id uuid := coalesce(p_correlation_id, gen_random_uuid());
 begin
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('platform_admin_control'));
   if v_actor is null
     or not public.has_fresh_platform_permission('platform.institution.admin.manage') then
-    raise exception 'fresh institution-admin management permission required' using errcode = '42501';
+    perform public.log_admin_security_denial(
+      'institution_admin_assignment_request', v_actor, p_user_id,
+      'platform.institution.admin.manage', 'fresh_management_permission_denied', v_correlation_id
+    );
+    raise exception 'fresh institution administrator management permission required'
+      using errcode = '42501';
   end if;
-  if v_actor = p_user_id
+  if p_user_id is null or v_actor = p_user_id
     or nullif(pg_catalog.btrim(p_reason), '') is null
     or pg_catalog.length(p_reason) > 500
     or p_reason ~* '(bearer[[:space:]]+[[:alnum:]_.-]+|eyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{8,}|(password|token|secret|api[_-]?key)[[:space:]]*[:=])' then
-    raise exception 'self-appointment is forbidden and a concise reason is required';
+    perform public.log_admin_security_denial(
+      'institution_admin_assignment_request', v_actor, p_user_id,
+      'platform.institution.admin.manage', 'invalid_or_self_targeted_request', v_correlation_id
+    );
+    raise exception 'a different target and concise reason are required';
   end if;
-  perform 1 from public.institutions i
-  where i.id = p_institution_id and i.status = 'approved'
+  select i.status into v_institution_status
+  from public.institutions i
+  where i.id = p_institution_id
   for update;
-  if not found or not exists (
-    select 1 from public.profiles p where p.id = p_user_id
-  ) then
-    raise exception 'approved institution and existing target account are required';
+  if v_institution_status is distinct from 'approved'
+    or not exists (select 1 from public.profiles p where p.id = p_user_id)
+    or exists (
+      select 1 from public.institution_admins ia
+      where ia.institution_id = p_institution_id
+        and ia.user_id = p_user_id
+        and ia.revoked_at is null
+    )
+    or exists (
+      select 1
+      from public.institution_admin_change_requests c
+      join public.platform_admin_change_requests r on r.request_id = c.request_id
+      where c.institution_id = p_institution_id
+        and c.target_user_id = p_user_id
+        and c.action = 'assign'
+        and r.status = 'pending'
+    ) then
+    perform public.log_admin_security_denial(
+      'institution_admin_assignment_request', v_actor, p_user_id,
+      'platform.institution.admin.manage', 'institution_or_target_not_eligible', v_correlation_id
+    );
+    raise exception 'approved institution and an unassigned existing target are required';
   end if;
-  insert into public.institution_admins (institution_id, user_id, assigned_by)
-  values (p_institution_id, p_user_id, v_actor)
-  returning id into v_assignment_id;
+  v_request_id := public.request_platform_admin_change(
+    p_user_id, 'grant_permission', 'platform.institution.admin.manage',
+    p_reason, v_correlation_id
+  );
+  insert into public.institution_admin_change_requests
+    (request_id, institution_id, target_user_id, action)
+  values (v_request_id, p_institution_id, p_user_id, 'assign');
   insert into public.verification_audit_log (
     actor_user_id, target_type, target_id, action, previous_status, new_status,
     reason, correlation_id
   ) values (
-    v_actor, 'institution_admin', v_assignment_id, 'institution_admin_assigned',
-    null, 'active', pg_catalog.btrim(p_reason), p_correlation_id
+    v_actor, 'institution_admin', v_request_id, 'institution_admin_assignment_requested',
+    null, 'pending', pg_catalog.btrim(p_reason), v_correlation_id
   );
-  return v_assignment_id;
+  return v_request_id;
 end;
 $$;
 
@@ -1381,35 +1837,71 @@ set search_path = pg_catalog, pg_temp
 as $$
 declare
   v_actor uuid := auth.uid();
-  v_assignment_id uuid;
+  v_request_id uuid;
+  v_institution_id uuid;
+  v_correlation_id uuid := coalesce(p_correlation_id, gen_random_uuid());
 begin
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('platform_admin_control'));
   if v_actor is null
     or not public.has_fresh_platform_permission('platform.institution.admin.manage') then
-    raise exception 'fresh institution-admin management permission required' using errcode = '42501';
+    perform public.log_admin_security_denial(
+      'institution_admin_revocation_request', v_actor, p_user_id,
+      'platform.institution.admin.manage', 'fresh_management_permission_denied', v_correlation_id
+    );
+    raise exception 'fresh institution administrator management permission required'
+      using errcode = '42501';
   end if;
-  if v_actor = p_user_id
+  if p_user_id is null or v_actor = p_user_id
     or nullif(pg_catalog.btrim(p_reason), '') is null
     or pg_catalog.length(p_reason) > 500
     or p_reason ~* '(bearer[[:space:]]+[[:alnum:]_.-]+|eyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{8,}|(password|token|secret|api[_-]?key)[[:space:]]*[:=])' then
-    raise exception 'self-revocation is forbidden and a concise reason is required';
+    perform public.log_admin_security_denial(
+      'institution_admin_revocation_request', v_actor, p_user_id,
+      'platform.institution.admin.manage', 'invalid_or_self_targeted_request', v_correlation_id
+    );
+    raise exception 'a different target and concise reason are required';
   end if;
-  update public.institution_admins
-  set revoked_by = v_actor, revoked_at = now(), revoke_reason = pg_catalog.btrim(p_reason)
-  where institution_id = p_institution_id
-    and user_id = p_user_id
-    and revoked_at is null
-  returning id into v_assignment_id;
-  if v_assignment_id is null then
-    raise exception 'active institution administrator assignment not found';
+  select i.id into v_institution_id
+  from public.institutions i
+  where i.id = p_institution_id
+  for update;
+  if v_institution_id is null
+    or not exists (
+      select 1 from public.institution_admins ia
+      where ia.institution_id = p_institution_id
+        and ia.user_id = p_user_id
+        and ia.revoked_at is null
+    )
+    or exists (
+      select 1
+      from public.institution_admin_change_requests c
+      join public.platform_admin_change_requests r on r.request_id = c.request_id
+      where c.institution_id = p_institution_id
+        and c.target_user_id = p_user_id
+        and c.action = 'revoke'
+        and r.status = 'pending'
+    ) then
+    perform public.log_admin_security_denial(
+      'institution_admin_revocation_request', v_actor, p_user_id,
+      'platform.institution.admin.manage', 'active_assignment_not_eligible', v_correlation_id
+    );
+    raise exception 'an active institution administrator assignment is required';
   end if;
+  v_request_id := public.request_platform_admin_change(
+    p_user_id, 'revoke_permission', 'platform.institution.admin.manage',
+    p_reason, v_correlation_id
+  );
+  insert into public.institution_admin_change_requests
+    (request_id, institution_id, target_user_id, action)
+  values (v_request_id, p_institution_id, p_user_id, 'revoke');
   insert into public.verification_audit_log (
     actor_user_id, target_type, target_id, action, previous_status, new_status,
     reason, correlation_id
   ) values (
-    v_actor, 'institution_admin', v_assignment_id, 'institution_admin_revoked',
-    'active', 'revoked', pg_catalog.btrim(p_reason), p_correlation_id
+    v_actor, 'institution_admin', v_request_id, 'institution_admin_revocation_requested',
+    'active', 'pending_revocation', pg_catalog.btrim(p_reason), v_correlation_id
   );
-  return v_assignment_id;
+  return v_request_id;
 end;
 $$;
 
@@ -1499,6 +1991,12 @@ alter function public.review_institution_application(uuid, text, text, uuid)
   owner to admin_security_owner;
 alter function public.set_institution_suspension(uuid, boolean, text, uuid)
   owner to admin_security_owner;
+alter function public.apply_institution_admin_change_request(uuid, text, uuid)
+  owner to admin_security_owner;
+alter function public.approve_platform_admin_change_request(uuid, text, uuid)
+  owner to admin_security_owner;
+alter function public.list_institution_admin_change_requests()
+  owner to admin_security_owner;
 alter function public.assign_institution_admin(uuid, uuid, text, uuid) owner to admin_security_owner;
 alter function public.revoke_institution_admin(uuid, uuid, text, uuid) owner to admin_security_owner;
 alter function public.record_verification_document(text, uuid, text, text, text, integer)
@@ -1522,6 +2020,10 @@ revoke all on function public.review_institution_application(uuid, text, text, u
   from public, anon, service_role, authenticator;
 revoke all on function public.set_institution_suspension(uuid, boolean, text, uuid)
   from public, anon, service_role, authenticator;
+revoke all on function public.apply_institution_admin_change_request(uuid, text, uuid)
+  from public, anon, authenticated, service_role, authenticator;
+revoke all on function public.list_institution_admin_change_requests()
+  from public, anon, service_role, authenticator;
 revoke all on function public.assign_institution_admin(uuid, uuid, text, uuid)
   from public, anon, service_role, authenticator;
 revoke all on function public.revoke_institution_admin(uuid, uuid, text, uuid)
@@ -1543,6 +2045,12 @@ grant execute on function public.suspend_verified_teacher(uuid, text, uuid) to a
 grant execute on function public.review_institution_application(uuid, text, text, uuid)
   to authenticated;
 grant execute on function public.set_institution_suspension(uuid, boolean, text, uuid)
+  to authenticated;
+grant execute on function public.apply_institution_admin_change_request(uuid, text, uuid)
+  to admin_security_owner;
+grant execute on function public.approve_platform_admin_change_request(uuid, text, uuid)
+  to authenticated;
+grant execute on function public.list_institution_admin_change_requests()
   to authenticated;
 grant execute on function public.assign_institution_admin(uuid, uuid, text, uuid)
   to authenticated;
@@ -1929,14 +2437,31 @@ where exists (
   where pg_catalog.lower(r.recipient_email) = pg_catalog.lower(p.email)
 );
 
-insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+insert into storage.buckets as existing_bucket
+  (id, name, public, file_size_limit, allowed_mime_types)
 values (
   'verification-documents',
   'verification-documents',
   false,
   10485760,
   array['application/pdf', 'image/jpeg', 'image/png']::text[]
-);
+)
+on conflict (id) do update
+set name = excluded.name,
+    public = false,
+    file_size_limit = least(
+      coalesce(existing_bucket.file_size_limit, excluded.file_size_limit),
+      excluded.file_size_limit
+    ),
+    allowed_mime_types = case
+      when existing_bucket.allowed_mime_types is null then excluded.allowed_mime_types
+      else coalesce((
+        select array_agg(existing_mime.mime order by existing_mime.mime)
+        from unnest(existing_bucket.allowed_mime_types) as existing_mime(mime)
+        join unnest(excluded.allowed_mime_types) as required_mime(mime)
+          on required_mime.mime = existing_mime.mime
+      ), array[]::text[])
+    end;
 create policy verification_documents_owner_read
   on storage.objects for select to authenticated
   using (
@@ -1951,6 +2476,7 @@ create policy verification_documents_owner_read
 do $$
 declare
   v_owner oid;
+  v_definer_count bigint;
 begin
   select oid into v_owner
   from pg_catalog.pg_roles
@@ -1976,13 +2502,14 @@ begin
       'public.institutions'::pg_catalog.regclass,
       'public.teacher_verification_applications'::pg_catalog.regclass,
       'public.institution_admins'::pg_catalog.regclass,
+      'public.institution_admin_change_requests'::pg_catalog.regclass,
       'public.institution_teacher_invitations'::pg_catalog.regclass,
       'public.verification_documents'::pg_catalog.regclass,
       'public.verification_audit_log'::pg_catalog.regclass
     )
       and c.relrowsecurity
       and c.relforcerowsecurity
-  ) <> 7 then
+  ) <> 8 then
     raise exception 'Phase 6 tables are missing RLS or FORCE RLS';
   end if;
   if pg_catalog.has_table_privilege('authenticated', 'public.teacher_profiles', 'UPDATE')
@@ -1993,15 +2520,36 @@ begin
     )
     or pg_catalog.has_table_privilege('authenticated', 'public.institution_admins', 'INSERT')
     or pg_catalog.has_table_privilege('authenticated', 'public.institution_admins', 'UPDATE')
+    or pg_catalog.has_table_privilege('authenticated', 'public.institution_admin_change_requests', 'SELECT')
+    or pg_catalog.has_table_privilege('authenticated', 'public.institution_admin_change_requests', 'INSERT')
+    or pg_catalog.has_table_privilege('authenticated', 'public.institution_admin_change_requests', 'UPDATE')
+    or pg_catalog.has_table_privilege('authenticated', 'public.institution_admin_change_requests', 'DELETE')
     or pg_catalog.has_table_privilege('authenticated', 'public.verification_audit_log', 'UPDATE')
     or pg_catalog.has_table_privilege('authenticated', 'public.verification_audit_log', 'DELETE')
+    or pg_catalog.has_table_privilege('authenticated', 'public.verification_audit_log', 'TRUNCATE')
     or pg_catalog.has_table_privilege('service_role', 'public.verification_audit_log', 'INSERT')
     or pg_catalog.has_table_privilege('service_role', 'public.verification_audit_log', 'UPDATE')
     or pg_catalog.has_table_privilege('service_role', 'public.verification_audit_log', 'DELETE')
+    or pg_catalog.has_table_privilege('service_role', 'public.verification_audit_log', 'TRUNCATE')
     or pg_catalog.has_table_privilege('anon', 'public.verification_audit_log', 'INSERT')
     or pg_catalog.has_table_privilege('anon', 'public.verification_audit_log', 'UPDATE')
-    or pg_catalog.has_table_privilege('anon', 'public.verification_audit_log', 'DELETE') then
+    or pg_catalog.has_table_privilege('anon', 'public.verification_audit_log', 'DELETE')
+    or pg_catalog.has_table_privilege('anon', 'public.verification_audit_log', 'TRUNCATE') then
     raise exception 'Application roles have unintended verification write privileges';
+  end if;
+  if not exists (
+      select 1 from pg_catalog.pg_trigger t
+      where t.tgrelid = 'public.verification_audit_log'::pg_catalog.regclass
+        and t.tgname = 'verification_audit_append_only'
+        and not t.tgisinternal
+    )
+    or not exists (
+      select 1 from pg_catalog.pg_trigger t
+      where t.tgrelid = 'public.verification_audit_log'::pg_catalog.regclass
+        and t.tgname = 'verification_audit_prevent_truncate'
+        and not t.tgisinternal
+    ) then
+    raise exception 'Verification audit mutation protections are incomplete';
   end if;
   if pg_catalog.has_function_privilege(
       'anon',
@@ -2027,6 +2575,33 @@ begin
     ) then
     raise exception 'Application roles can query arbitrary teacher verification status';
   end if;
+  if pg_catalog.has_function_privilege(
+      'authenticated',
+      'public.apply_institution_admin_change_request(uuid,text,uuid)'::pg_catalog.regprocedure,
+      'EXECUTE'
+    )
+    or pg_catalog.has_function_privilege(
+      'anon',
+      'public.list_institution_admin_change_requests()'::pg_catalog.regprocedure,
+      'EXECUTE'
+    )
+    or pg_catalog.has_function_privilege(
+      'service_role',
+      'public.list_institution_admin_change_requests()'::pg_catalog.regprocedure,
+      'EXECUTE'
+    )
+    or not pg_catalog.has_function_privilege(
+      'authenticated',
+      'public.list_institution_admin_change_requests()'::pg_catalog.regprocedure,
+      'EXECUTE'
+    )
+    or not pg_catalog.has_function_privilege(
+      'authenticated',
+      'public.approve_platform_admin_change_request(uuid,text,uuid)'::pg_catalog.regprocedure,
+      'EXECUTE'
+    ) then
+    raise exception 'Institution administrator approval function ACL is invalid';
+  end if;
   select pg_catalog.count(*) into v_definer_count
   from (values
     ('public.is_verified_teacher_user(uuid)'::pg_catalog.regprocedure),
@@ -2050,6 +2625,8 @@ begin
     ('public.get_classroom_roster(uuid)'::pg_catalog.regprocedure),
     ('public.get_rostered_student_progress(text)'::pg_catalog.regprocedure),
     ('public.is_teacher_rostered_student(uuid)'::pg_catalog.regprocedure),
+    ('public.apply_institution_admin_change_request(uuid,text,uuid)'::pg_catalog.regprocedure),
+    ('public.list_institution_admin_change_requests()'::pg_catalog.regprocedure),
     ('public.prevent_unverified_teacher_attention_share()'::pg_catalog.regprocedure),
     ('public.redeem_attention_share_invite(text,uuid,text,text)'::pg_catalog.regprocedure)
   ) expected(function_oid)
@@ -2058,7 +2635,7 @@ begin
     and p.prosecdef
     and coalesce(p.proconfig, array[]::text[])
       @> array['search_path=pg_catalog, pg_temp']::text[];
-  if v_definer_count <> 23 then
+  if v_definer_count <> 25 then
     raise exception 'Phase 6 SECURITY DEFINER ownership or search_path verification failed';
   end if;
 end

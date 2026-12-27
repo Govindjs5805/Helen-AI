@@ -5,8 +5,10 @@ import {
   assignInstitutionAdmin,
   changeInstitutionStatus,
   decideInstitution,
+  decideInstitutionAdminChangeRequest,
   decideTeacherApplication,
   getInstitutionAdmins,
+  getInstitutionAdminChangeRequests,
   getInstitutionApplicationsForReview,
   getAssignableInstitutions,
   getManagedInstitutionsForReview,
@@ -19,6 +21,7 @@ import {
   suspendTeacher,
   type Institution,
   type InstitutionAdminAssignment,
+  type InstitutionAdminChangeRequest,
   type TeacherApplicationReview,
   type VerificationDocument,
   type VerificationAuditEntry,
@@ -61,11 +64,14 @@ export function AdminVerification() {
   const [institutionApps, setInstitutionApps] = useState<Institution[]>([])
   const [verifiedTeachers, setVerifiedTeachers] = useState<VerifiedTeacher[]>([])
   const [managedInstitutions, setManagedInstitutions] = useState<Institution[]>([])
+  const [adminChangeRequests, setAdminChangeRequests] = useState<InstitutionAdminChangeRequest[]>([])
   const [auditEntries, setAuditEntries] = useState<VerificationAuditEntry[]>([])
   const [teacherError, setTeacherError] = useState('')
   const [institutionError, setInstitutionError] = useState('')
   const [auditError, setAuditError] = useState('')
+  const [approvalError, setApprovalError] = useState('')
   const [globalError, setGlobalError] = useState('')
+  const [successMessage, setSuccessMessage] = useState('')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState('')
   const [documents, setDocuments] = useState<Record<string, VerificationDocument[]>>({})
@@ -78,13 +84,14 @@ export function AdminVerification() {
     setLoading(true)
     setTeacherError('')
     setInstitutionError('')
-    const [teacherResult, institutionResult, verifiedResult, managedResult, assignableResult, auditResult] = await Promise.allSettled([
+    const [teacherResult, institutionResult, verifiedResult, managedResult, assignableResult, auditResult, approvalResult] = await Promise.allSettled([
       getTeacherApplicationsForReview(token, signal),
       getInstitutionApplicationsForReview(token, signal),
       getVerifiedTeachers(token, signal),
       getManagedInstitutionsForReview(token, signal),
       getAssignableInstitutions(token, signal),
       getVerificationAudit(token, signal),
+      getInstitutionAdminChangeRequests(token, signal),
     ])
     if (signal?.aborted) return
     if (auditResult.status === 'fulfilled') {
@@ -93,6 +100,13 @@ export function AdminVerification() {
     } else {
       setAuditEntries([])
       setAuditError(auditResult.reason instanceof Error ? auditResult.reason.message : 'Verification history is unavailable.')
+    }
+    if (approvalResult.status === 'fulfilled') {
+      setAdminChangeRequests(approvalResult.value)
+      setApprovalError('')
+    } else {
+      setAdminChangeRequests([])
+      setApprovalError(approvalResult.reason instanceof Error ? approvalResult.reason.message : 'Institution administrator approvals are unavailable.')
     }
     if (teacherResult.status === 'fulfilled') {
       setTeacherApps(teacherResult.value)
@@ -136,12 +150,14 @@ export function AdminVerification() {
     return () => controller.abort()
   }, [load])
 
-  async function perform(id: string, operation: () => Promise<unknown>) {
+  async function perform(id: string, operation: () => Promise<unknown>, success?: string) {
     setBusy(id)
     setGlobalError('')
+    setSuccessMessage('')
     try {
       await operation()
       await load()
+      if (success) setSuccessMessage(success)
     } catch (caught) {
       setGlobalError(caught instanceof Error ? caught.message : 'The administrative action could not be completed.')
     } finally {
@@ -197,6 +213,7 @@ export function AdminVerification() {
         <p className="mt-2 max-w-3xl text-sm leading-6 text-blue-50">Every decision requires the relevant platform permission and fresh MFA. Uploaded verification documents are served as short-lived private links.</p>
       </header>
       {globalError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">{globalError}</p>}
+      {successMessage && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100">{successMessage}</p>}
       <section className="space-y-4">
         <div className="flex items-center gap-2"><GraduationCap className="h-6 w-6 text-blue-700 dark:text-blue-300" /><h2 className="text-2xl font-bold text-slate-900 dark:text-white">Teacher applications</h2></div>
         <ReviewQueueFeedback loading={loading} error={teacherError} empty={!teacherApps.length} emptyMessage="No teacher applications are awaiting review." loadingMessage="Loading teacher applications…" />
@@ -255,6 +272,45 @@ export function AdminVerification() {
       </section>
 
       <section className="space-y-4">
+        <div className="flex items-center gap-2"><ShieldCheck className="h-6 w-6 text-blue-700 dark:text-blue-300" /><h2 className="text-2xl font-bold text-slate-900 dark:text-white">Institution administrator approvals</h2></div>
+        <ReviewQueueFeedback
+          loading={loading}
+          error={approvalError}
+          empty={!adminChangeRequests.length}
+          emptyMessage="No institution administrator requests need your approval."
+          loadingMessage="Loading institution administrator requests…"
+        />
+        {adminChangeRequests.map(request => (
+          <article key={request.request_id} className="rounded-2xl border border-blue-100 bg-white p-5 dark:border-blue-900/70 dark:bg-[#0D2042]">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="font-bold capitalize text-slate-900 dark:text-white">Administrator {request.action} request</h3>
+                <p className="mt-1 break-all text-sm text-slate-600 dark:text-slate-300">Institution {request.institution_id} · target {request.target_user_id}</p>
+                <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Requested by {request.requester_user_id} · {request.approval_count} of 2 approvals</p>
+              </div>
+              <time className="text-sm text-slate-500 dark:text-slate-400" dateTime={request.created_at}>{new Date(request.created_at).toLocaleString()}</time>
+            </div>
+            <p className="mt-3 text-sm text-slate-800 dark:text-slate-200">{request.request_reason}</p>
+            <ReasonActions
+              pending={busy === request.request_id}
+              onApprove={reason => perform(
+                request.request_id,
+                () => decideInstitutionAdminChangeRequest(token, request.request_id, 'approved', reason),
+                request.approval_count === 1
+                  ? `Second approval recorded; administrator ${request.action} completed.`
+                  : 'First approval recorded; another distinct approver must approve.',
+              )}
+              onReject={reason => perform(
+                request.request_id,
+                () => decideInstitutionAdminChangeRequest(token, request.request_id, 'rejected', reason),
+                'Institution administrator request rejected.',
+              )}
+            />
+          </article>
+        ))}
+      </section>
+
+      <section className="space-y-4">
         <div className="flex items-center gap-2"><ShieldCheck className="h-6 w-6 text-blue-700 dark:text-blue-300" /><h2 className="text-2xl font-bold text-slate-900 dark:text-white">Active verification and institution access</h2></div>
         {verifiedTeachers.map(teacher => (
           <article key={teacher.id} className="flex flex-col gap-3 rounded-2xl border border-blue-100 bg-white p-5 dark:border-blue-900/70 dark:bg-[#0D2042] sm:flex-row sm:items-center sm:justify-between">
@@ -271,8 +327,16 @@ export function AdminVerification() {
             canManageAdmins={canManageInstitutionAdmins}
             assignments={adminAssignments[institution.id]}
             onStatus={suspended => reason => perform(institution.id, () => changeInstitutionStatus(token, institution.id, suspended, reason))}
-            onAssign={(userId, reason) => perform(institution.id, () => assignInstitutionAdmin(token, institution.id, userId, reason))}
-            onRevoke={(userId, reason) => perform(institution.id, () => revokeInstitutionAdmin(token, institution.id, userId, reason))}
+            onAssign={(userId, reason) => perform(
+              institution.id,
+              () => assignInstitutionAdmin(token, institution.id, userId, reason),
+              'Institution administrator assignment queued for two-person approval.',
+            )}
+            onRevoke={(userId, reason) => perform(
+              institution.id,
+              () => revokeInstitutionAdmin(token, institution.id, userId, reason),
+              'Institution administrator revocation queued for two-person approval.',
+            )}
             onLoadAdmins={() => void loadAdmins(institution.id)}
           />
         ))}

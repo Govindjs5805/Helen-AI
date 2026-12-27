@@ -113,6 +113,61 @@ class VerificationRouteTests(unittest.TestCase):
         )
         self.assertEqual(rpc.await_args.args[1], IDENTITY)
 
+    def test_institution_admin_request_is_queued_for_two_person_approval(self):
+        with patch.object(
+            admin_auth,
+            'has_platform_permission',
+            new=AsyncMock(return_value=True),
+        ), patch.object(
+            verification_routes,
+            '_rpc',
+            new=AsyncMock(return_value='change-request-id'),
+        ) as rpc:
+            response = self.client.post(
+                '/admin/verification/institutions/22222222-2222-2222-2222-222222222222/admins',
+                json={
+                    'user_id': '33333333-3333-3333-3333-333333333333',
+                    'reason': 'Assign institution access.',
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {
+            'request_id': 'change-request-id',
+            'status': 'pending_approval',
+        })
+        self.assertEqual(rpc.await_args.args[0], 'assign_institution_admin')
+
+    def test_institution_admin_approval_uses_phase_four_approval_rpc(self):
+        with patch.object(
+            admin_auth,
+            'has_platform_permission',
+            new=AsyncMock(return_value=True),
+        ), patch.object(
+            verification_routes,
+            '_rpc',
+            new=AsyncMock(return_value='change-request-id'),
+        ) as rpc:
+            response = self.client.post(
+                '/admin/verification/institution-admin-requests/22222222-2222-2222-2222-222222222222/decision',
+                json={'decision': 'approved', 'reason': 'Reviewed independently.'},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['decision'], 'approved')
+        self.assertEqual(rpc.await_args.args[0], 'approve_platform_admin_change_request')
+
+    def test_institution_admin_request_queue_requires_approval_permission(self):
+        with patch.object(
+            admin_auth,
+            'has_platform_permission',
+            new=AsyncMock(return_value=False),
+        ), patch.object(verification_routes, '_rpc', new=AsyncMock()) as rpc:
+            response = self.client.get('/admin/verification/institution-admin-requests')
+
+        self.assertEqual(response.status_code, 403)
+        rpc.assert_not_awaited()
+
     def test_invalid_reason_is_rejected_by_request_schema(self):
         with patch.object(
             admin_auth,

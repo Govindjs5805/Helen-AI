@@ -34,10 +34,12 @@ ALLOWED_DOCUMENT_TYPES = {
 TEACHER_REVIEW_PERMISSION = 'platform.teacher_verification.review'
 INSTITUTION_REVIEW_PERMISSION = 'platform.institution.review'
 INSTITUTION_ADMIN_PERMISSION = 'platform.institution.admin.manage'
+PLATFORM_APPROVAL_PERMISSION = 'platform.control.approve'
 
 teacher_review_access = require_platform_permission(TEACHER_REVIEW_PERMISSION, require_fresh=True)
 institution_review_access = require_platform_permission(INSTITUTION_REVIEW_PERMISSION, require_fresh=True)
 institution_admin_access = require_platform_permission(INSTITUTION_ADMIN_PERMISSION, require_fresh=True)
+platform_approval_access = require_platform_permission(PLATFORM_APPROVAL_PERMISSION, require_fresh=True)
 
 
 async def verification_audit_access(
@@ -649,6 +651,35 @@ async def list_institution_admins(
     return rows
 
 
+@router.get('/admin/verification/institution-admin-requests')
+async def list_institution_admin_requests(
+    identity: AuthenticatedIdentity = Depends(platform_approval_access),
+) -> list[dict[str, Any]]:
+    rows = await _rpc('list_institution_admin_change_requests', identity, {})
+    if not isinstance(rows, list):
+        raise HTTPException(status_code=502, detail='Institution administrator requests are unavailable.')
+    return rows
+
+
+@router.post('/admin/verification/institution-admin-requests/{request_id}/decision')
+async def decide_institution_admin_request(
+    request_id: UUID,
+    body: ReviewDecision,
+    identity: AuthenticatedIdentity = Depends(platform_approval_access),
+) -> dict[str, Any]:
+    rpc_name = (
+        'approve_platform_admin_change_request'
+        if body.decision == 'approved'
+        else 'reject_platform_admin_change_request'
+    )
+    result = await _rpc(
+        rpc_name,
+        identity,
+        {'p_request_id': str(request_id), 'p_reason': body.reason},
+    )
+    return {'request_id': result, 'decision': body.decision}
+
+
 @router.get('/admin/verification/documents')
 async def list_verification_documents(
     owner_type: Literal['teacher_application', 'institution'],
@@ -783,7 +814,7 @@ async def assign_institution_admin(
             'p_reason': body.reason,
         },
     )
-    return {'assignment_id': result}
+    return {'request_id': result, 'status': 'pending_approval'}
 
 
 @router.post('/admin/verification/institutions/{institution_id}/admins/{user_id}/revoke')
@@ -802,5 +833,5 @@ async def revoke_institution_admin(
             'p_reason': body.reason,
         },
     )
-    return {'assignment_id': result, 'status': 'revoked'}
+    return {'request_id': result, 'status': 'pending_approval'}
 

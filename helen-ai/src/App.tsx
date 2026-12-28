@@ -33,6 +33,8 @@ import { TranscribeMedia } from '@/pages/hearing/TranscribeMedia'
 import { LiveCaptions } from '@/pages/hearing/LiveCaptions'
 import { ConversationMode } from '@/pages/hearing/ConversationMode'
 import { AdminDashboard } from '@/pages/admin/AdminDashboard'
+import { AdminUsers } from '@/pages/admin/AdminUsers'
+import { AdminActivity, AdminPermissions, AdminSettings } from '@/pages/admin/AdminControlPages'
 import { VerificationCenter } from '@/pages/verification/VerificationCenter'
 import { AdminVerification } from '@/pages/admin/AdminVerification'
 
@@ -93,11 +95,91 @@ export default function App() {
         }
       />
       <Route
+        path="/admin/users"
+        element={
+          <RequireSession>
+            <AppShell>
+              <AdminUsers />
+            </AppShell>
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/admin/teachers"
+        element={
+          <RequireSession>
+            <AppShell>
+              <AdminUsers initialRole="teacher" />
+            </AppShell>
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/admin/parents"
+        element={
+          <RequireSession>
+            <AppShell>
+              <AdminUsers initialRole="parent" />
+            </AppShell>
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/admin/students"
+        element={
+          <RequireSession>
+            <AppShell>
+              <AdminUsers initialRole="student" />
+            </AppShell>
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/admin/institutions"
+        element={
+          <RequireSession>
+            <AppShell>
+              <AdminVerification />
+            </AppShell>
+          </RequireSession>
+        }
+      />
+      <Route
         path="/admin/verification"
         element={
           <RequireSession>
             <AppShell>
               <AdminVerification />
+            </AppShell>
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/admin/activity"
+        element={
+          <RequireSession>
+            <AppShell>
+              <AdminActivity />
+            </AppShell>
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/admin/permissions"
+        element={
+          <RequireSession>
+            <AppShell>
+              <AdminPermissions />
+            </AppShell>
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/admin/settings"
+        element={
+          <RequireSession>
+            <AppShell>
+              <AdminSettings />
             </AppShell>
           </RequireSession>
         }

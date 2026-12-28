@@ -9,6 +9,7 @@ import { ServiceWorkerUpdatePrompt } from '@/components/ServiceWorkerUpdatePromp
 import { useAuth } from '@/context/AuthContext'
 import { usePlatformDashboardPermission } from '@/hooks/usePlatformDashboardPermission'
 import { usePlatformVerificationAccess } from '@/hooks/usePlatformVerificationAccess'
+import { usePlatformPermission } from '@/hooks/usePlatformPermission'
 import { startSyncEngine, stopSyncEngine } from '@/sync/syncEngine'
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -19,6 +20,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { session, profile } = useAuth()
   const canAccessAdminDashboard = usePlatformDashboardPermission()
   const canAccessVerificationManagement = usePlatformVerificationAccess()
+  const canAccessAdminUsers = usePlatformPermission('platform.user.read')
+  const canAccessAdminActivity = usePlatformPermission('platform.audit.read')
+  const canApprovePermissions = usePlatformPermission('platform.control.approve')
+  const canGrantPermissions = usePlatformPermission('platform.control.grant')
+  const canRevokePermissions = usePlatformPermission('platform.control.revoke')
+  const canManageAdminPermissions = canApprovePermissions || canGrantPermissions || canRevokePermissions
   const focusMode = location.pathname === '/focus'
   const { adhdEnabled } = useReadingTheme()
 
@@ -54,6 +61,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           onClose={toggleSidebar}
           canAccessAdminDashboard={canAccessAdminDashboard}
           canAccessVerificationManagement={canAccessVerificationManagement}
+          canAccessAdminUsers={canAccessAdminUsers}
+          canAccessAdminActivity={canAccessAdminActivity}
+          canManageAdminPermissions={canManageAdminPermissions}
         />
       )}
 

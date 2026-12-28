@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Building2, FileCheck2, GraduationCap, ShieldCheck } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import {
@@ -7,6 +7,7 @@ import {
   decideInstitution,
   decideInstitutionAdminChangeRequest,
   decideTeacherApplication,
+  getSuspendedTeachers,
   getInstitutionAdmins,
   getInstitutionAdminChangeRequests,
   getInstitutionApplicationsForReview,
@@ -17,9 +18,11 @@ import {
   getVerificationDocumentUrl,
   getVerificationAudit,
   getVerifiedTeachers,
+  reactivateTeacher,
   revokeInstitutionAdmin,
   suspendTeacher,
   type Institution,
+  type InstitutionReviewStatus,
   type InstitutionAdminAssignment,
   type InstitutionAdminChangeRequest,
   type TeacherApplicationReview,
@@ -63,10 +66,16 @@ export function AdminVerification() {
   const [teacherApps, setTeacherApps] = useState<TeacherApplicationReview[]>([])
   const [institutionApps, setInstitutionApps] = useState<Institution[]>([])
   const [verifiedTeachers, setVerifiedTeachers] = useState<VerifiedTeacher[]>([])
+  const [suspendedTeachers, setSuspendedTeachers] = useState<VerifiedTeacher[]>([])
   const [managedInstitutions, setManagedInstitutions] = useState<Institution[]>([])
   const [adminChangeRequests, setAdminChangeRequests] = useState<InstitutionAdminChangeRequest[]>([])
+  const [teacherStatus, setTeacherStatus] = useState<'pending' | 'approved' | 'rejected'>('pending')
+  const [institutionStatus, setInstitutionStatus] = useState<InstitutionReviewStatus>('pending')
+  const [applicationSearch, setApplicationSearch] = useState('')
+  const [applicationSort, setApplicationSort] = useState<'newest' | 'oldest'>('newest')
   const [auditEntries, setAuditEntries] = useState<VerificationAuditEntry[]>([])
   const [teacherError, setTeacherError] = useState('')
+  const [suspendedTeacherError, setSuspendedTeacherError] = useState('')
   const [institutionError, setInstitutionError] = useState('')
   const [auditError, setAuditError] = useState('')
   const [approvalError, setApprovalError] = useState('')
@@ -84,10 +93,11 @@ export function AdminVerification() {
     setLoading(true)
     setTeacherError('')
     setInstitutionError('')
-    const [teacherResult, institutionResult, verifiedResult, managedResult, assignableResult, auditResult, approvalResult] = await Promise.allSettled([
-      getTeacherApplicationsForReview(token, signal),
-      getInstitutionApplicationsForReview(token, signal),
+    const [teacherResult, institutionResult, verifiedResult, suspendedResult, managedResult, assignableResult, auditResult, approvalResult] = await Promise.allSettled([
+      getTeacherApplicationsForReview(token, signal, teacherStatus),
+      getInstitutionApplicationsForReview(token, signal, institutionStatus),
       getVerifiedTeachers(token, signal),
+      getSuspendedTeachers(token, signal),
       getManagedInstitutionsForReview(token, signal),
       getAssignableInstitutions(token, signal),
       getVerificationAudit(token, signal),
@@ -117,6 +127,15 @@ export function AdminVerification() {
       setVerifiedTeachers([])
       setTeacherError(teacherResult.reason instanceof Error ? teacherResult.reason.message : 'Teacher review access is unavailable.')
     }
+    if (suspendedResult.status === 'fulfilled') {
+      setSuspendedTeachers(suspendedResult.value)
+      setSuspendedTeacherError('')
+    } else {
+      setSuspendedTeachers([])
+      setSuspendedTeacherError(suspendedResult.reason instanceof Error
+        ? suspendedResult.reason.message
+        : 'Suspended teacher records are unavailable.')
+    }
     if (institutionResult.status === 'fulfilled') {
       setInstitutionApps(institutionResult.value)
       setCanReviewInstitutions(true)
@@ -142,7 +161,42 @@ export function AdminVerification() {
       setInstitutionError('')
     }
     setLoading(false)
-  }, [token])
+  }, [institutionStatus, teacherStatus, token])
+
+  const visibleTeacherApps = useMemo(() => {
+    const needle = applicationSearch.trim().toLocaleLowerCase()
+    return teacherApps
+      .filter(application => !needle || [
+        application.teacher.full_name,
+        application.teacher.email,
+        application.teacher_id,
+        application.decision_reason,
+        ...Object.values(application.details).map(value => typeof value === 'string' ? value : ''),
+      ].some(value => value?.toLocaleLowerCase().includes(needle)))
+      .sort((left, right) => {
+        const leftTime = left.submitted_at ? new Date(left.submitted_at).getTime() : 0
+        const rightTime = right.submitted_at ? new Date(right.submitted_at).getTime() : 0
+        return applicationSort === 'newest' ? rightTime - leftTime : leftTime - rightTime
+      })
+  }, [applicationSearch, applicationSort, teacherApps])
+
+  const visibleInstitutionApps = useMemo(() => {
+    const needle = applicationSearch.trim().toLocaleLowerCase()
+    return institutionApps
+      .filter(institution => !needle || [
+        institution.name,
+        institution.location,
+        institution.contact_name,
+        institution.contact_email,
+        institution.contact_phone,
+        institution.decision_reason,
+      ].some(value => value?.toLocaleLowerCase().includes(needle)))
+      .sort((left, right) => {
+        const leftTime = left.submitted_at ? new Date(left.submitted_at).getTime() : 0
+        const rightTime = right.submitted_at ? new Date(right.submitted_at).getTime() : 0
+        return applicationSort === 'newest' ? rightTime - leftTime : leftTime - rightTime
+      })
+  }, [applicationSearch, applicationSort, institutionApps])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -214,14 +268,34 @@ export function AdminVerification() {
       </header>
       {globalError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">{globalError}</p>}
       {successMessage && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100">{successMessage}</p>}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="text-sm font-semibold text-slate-800 dark:text-slate-100">Search applications
+          <input className={fieldClass} type="search" value={applicationSearch} onChange={event => setApplicationSearch(event.target.value)} placeholder="Name, email, location, or decision reason" />
+        </label>
+        <label className="text-sm font-semibold text-slate-800 dark:text-slate-100">Sort applications
+          <select className={fieldClass} value={applicationSort} onChange={event => setApplicationSort(event.target.value as 'newest' | 'oldest')}>
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+          </select>
+        </label>
+      </div>
       <section className="space-y-4">
-        <div className="flex items-center gap-2"><GraduationCap className="h-6 w-6 text-blue-700 dark:text-blue-300" /><h2 className="text-2xl font-bold text-slate-900 dark:text-white">Teacher applications</h2></div>
-        <ReviewQueueFeedback loading={loading} error={teacherError} empty={!teacherApps.length} emptyMessage="No teacher applications are awaiting review." loadingMessage="Loading teacher applications…" />
-        {teacherApps.map(application => (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2"><GraduationCap className="h-6 w-6 text-blue-700 dark:text-blue-300" /><h2 className="text-2xl font-bold text-slate-900 dark:text-white">Teacher applications</h2></div>
+          <label className="text-sm font-semibold text-slate-800 dark:text-slate-100">Application status
+            <select className={`${fieldClass} min-w-40`} value={teacherStatus} onChange={event => setTeacherStatus(event.target.value as 'pending' | 'approved' | 'rejected')}>
+              <option value="pending">Pending</option>
+              <option value="approved">Approved</option>
+              <option value="rejected">Rejected</option>
+            </select>
+          </label>
+        </div>
+        <ReviewQueueFeedback loading={loading} error={teacherError} empty={!visibleTeacherApps.length} emptyMessage={`No ${teacherStatus} teacher applications match this filter.`} loadingMessage="Loading teacher applications…" />
+        {visibleTeacherApps.map(application => (
           <article key={application.id} className="rounded-2xl border border-blue-100 bg-white p-5 shadow-sm dark:border-blue-900/70 dark:bg-[#0D2042]">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div><h3 className="text-lg font-bold text-slate-900 dark:text-white">{application.teacher.full_name || 'Teacher applicant'}</h3><p className="text-sm text-slate-600 dark:text-slate-300">{application.teacher.email || application.teacher_id}</p></div>
-              <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900 dark:bg-amber-950 dark:text-amber-100">Pending</span>
+              <span className={`rounded-full px-3 py-1 text-xs font-bold capitalize ${application.status === 'approved' ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100' : application.status === 'rejected' ? 'bg-rose-100 text-rose-900 dark:bg-rose-950 dark:text-rose-100' : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-100'}`}>{application.status}</span>
             </div>
             <dl className="mt-4 grid gap-2 text-sm sm:grid-cols-2">
               {Object.entries(application.details).map(([label, value]) => {
@@ -245,28 +319,42 @@ export function AdminVerification() {
               onLoad={() => void showDocuments('teacher_application', application.id)}
               onOpen={openDocument}
             />
-            <ReasonActions
-              pending={busy === application.id}
-              onApprove={reason => perform(application.id, () => decideTeacherApplication(token, application.id, 'approved', reason))}
-              onReject={reason => perform(application.id, () => decideTeacherApplication(token, application.id, 'rejected', reason))}
-            />
+            {application.status === 'pending'
+              ? <ReasonActions
+                  pending={busy === application.id}
+                  onApprove={reason => perform(application.id, () => decideTeacherApplication(token, application.id, 'approved', reason))}
+                  onReject={reason => perform(application.id, () => decideTeacherApplication(token, application.id, 'rejected', reason))}
+                />
+              : <p className="mt-4 text-sm text-slate-600 dark:text-slate-300">Decision {application.reviewed_at ? `recorded ${new Date(application.reviewed_at).toLocaleString()}` : 'recorded'}: {application.decision_reason || 'No reason recorded.'}</p>}
           </article>
         ))}
       </section>
 
       <section className="space-y-4">
-        <div className="flex items-center gap-2"><Building2 className="h-6 w-6 text-blue-700 dark:text-blue-300" /><h2 className="text-2xl font-bold text-slate-900 dark:text-white">Institution applications</h2></div>
-        <ReviewQueueFeedback loading={loading} error={institutionError} empty={!institutionApps.length} emptyMessage="No institution applications are awaiting review." loadingMessage="Loading institution applications…" />
-        {institutionApps.map(institution => (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2"><Building2 className="h-6 w-6 text-blue-700 dark:text-blue-300" /><h2 className="text-2xl font-bold text-slate-900 dark:text-white">Institution applications</h2></div>
+          <label className="text-sm font-semibold text-slate-800 dark:text-slate-100">Institution status
+            <select className={`${fieldClass} min-w-40`} value={institutionStatus} onChange={event => setInstitutionStatus(event.target.value as InstitutionReviewStatus)}>
+              <option value="pending">Pending</option>
+              <option value="approved">Approved</option>
+              <option value="rejected">Rejected</option>
+              <option value="suspended">Suspended</option>
+            </select>
+          </label>
+        </div>
+        <ReviewQueueFeedback loading={loading} error={institutionError} empty={!visibleInstitutionApps.length} emptyMessage={`No ${institutionStatus} institutions match this filter.`} loadingMessage="Loading institution applications…" />
+        {visibleInstitutionApps.map(institution => (
           <article key={institution.id} className="rounded-2xl border border-blue-100 bg-white p-5 shadow-sm dark:border-blue-900/70 dark:bg-[#0D2042]">
-            <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="text-lg font-bold text-slate-900 dark:text-white">{institution.name}</h3><p className="text-sm text-slate-600 dark:text-slate-300">{institution.institution_type} · {institution.location}</p></div><span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900 dark:bg-amber-950 dark:text-amber-100">Pending</span></div>
+            <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="text-lg font-bold text-slate-900 dark:text-white">{institution.name}</h3><p className="text-sm text-slate-600 dark:text-slate-300">{institution.institution_type} · {institution.location}</p></div><span className={`rounded-full px-3 py-1 text-xs font-bold capitalize ${institution.status === 'approved' ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100' : institution.status === 'rejected' ? 'bg-rose-100 text-rose-900 dark:bg-rose-950 dark:text-rose-100' : institution.status === 'suspended' ? 'bg-slate-200 text-slate-900 dark:bg-slate-700 dark:text-slate-100' : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-100'}`}>{institution.status}</span></div>
             <p className="mt-3 text-sm text-slate-700 dark:text-slate-200">{institution.contact_name} · {institution.contact_email} · {institution.contact_phone}</p>
             <DocumentPanel ownerType="institution" ownerId={institution.id} docs={documents[`institution:${institution.id}`]} onLoad={() => void showDocuments('institution', institution.id)} onOpen={openDocument} />
-            <ReasonActions
-              pending={busy === institution.id}
-              onApprove={reason => perform(institution.id, () => decideInstitution(token, institution.id, 'approved', reason))}
-              onReject={reason => perform(institution.id, () => decideInstitution(token, institution.id, 'rejected', reason))}
-            />
+            {institution.status === 'pending'
+              ? <ReasonActions
+                  pending={busy === institution.id}
+                  onApprove={reason => perform(institution.id, () => decideInstitution(token, institution.id, 'approved', reason))}
+                  onReject={reason => perform(institution.id, () => decideInstitution(token, institution.id, 'rejected', reason))}
+                />
+              : <p className="mt-4 text-sm text-slate-600 dark:text-slate-300">Decision {institution.decided_at ? `recorded ${new Date(institution.decided_at).toLocaleString()}` : 'recorded'}: {institution.decision_reason || 'No reason recorded.'}</p>}
           </article>
         ))}
       </section>
@@ -339,6 +427,32 @@ export function AdminVerification() {
             )}
             onLoadAdmins={() => void loadAdmins(institution.id)}
           />
+        ))}
+      </section>
+
+      <section className="space-y-4">
+        <div className="flex items-center gap-2"><ShieldCheck className="h-6 w-6 text-amber-700 dark:text-amber-300" /><h2 className="text-2xl font-bold text-slate-900 dark:text-white">Suspended teachers</h2></div>
+        <ReviewQueueFeedback
+          loading={loading}
+          error={suspendedTeacherError}
+          empty={!suspendedTeachers.length}
+          emptyMessage="No teachers are currently suspended."
+          loadingMessage="Loading suspended teachers…"
+        />
+        {suspendedTeachers.map(teacher => (
+          <article key={teacher.id} className="flex flex-col gap-3 rounded-2xl border border-amber-200 bg-white p-5 dark:border-amber-900/70 dark:bg-[#0D2042] sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h3 className="font-bold text-slate-900 dark:text-white">{teacher.teacher.full_name || 'Suspended teacher'}</h3>
+              <p className="text-sm text-slate-600 dark:text-slate-300">{teacher.teacher.email || teacher.id} · {teacher.institute_name}</p>
+            </div>
+            <ReasonField
+              label="Reactivation reason"
+              onSubmit={reason => perform(teacher.id, () => reactivateTeacher(token, teacher.id, reason), 'Teacher reactivated. Existing attention-sharing consent remains revoked.')}
+              buttonLabel="Reactivate teacher"
+              intent="primary"
+              pending={busy === teacher.id}
+            />
+          </article>
         ))}
       </section>
 
@@ -429,16 +543,18 @@ function ReasonField({
   onSubmit,
   pending,
   buttonLabel,
+  intent = 'danger',
 }: {
   label: string
   onSubmit: (reason: string) => Promise<void>
   pending: boolean
   buttonLabel: string
+  intent?: 'danger' | 'primary'
 }) {
   const [reason, setReason] = useState('')
   return <form className="flex flex-col gap-2 sm:flex-row" onSubmit={event => { event.preventDefault(); void onSubmit(reason) }}>
     <input className="min-h-10 rounded-xl border border-blue-200 bg-white px-3 text-sm text-slate-900 dark:border-blue-900 dark:bg-[#0D2042] dark:text-white" aria-label={label} value={reason} onChange={event => setReason(event.target.value)} placeholder={label} required minLength={2} maxLength={500} />
-    <button className="min-h-10 rounded-xl border border-rose-300 px-4 py-2 text-sm font-semibold text-rose-800 disabled:opacity-60 dark:border-rose-900 dark:text-rose-200" disabled={pending || !reason.trim()}>{buttonLabel}</button>
+    <button className={`min-h-10 rounded-xl border px-4 py-2 text-sm font-semibold disabled:opacity-60 ${intent === 'primary' ? 'border-blue-300 text-blue-800 dark:border-blue-900 dark:text-blue-200' : 'border-rose-300 text-rose-800 dark:border-rose-900 dark:text-rose-200'}`} disabled={pending || !reason.trim()}>{buttonLabel}</button>
   </form>
 }
 

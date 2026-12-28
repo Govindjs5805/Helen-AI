@@ -168,6 +168,91 @@ class VerificationRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 403)
         rpc.assert_not_awaited()
 
+    def test_suspended_teacher_queue_filters_suspended_accounts(self):
+        response_from_db = Mock()
+        response_from_db.is_error = False
+        response_from_db.json.return_value = []
+        with patch.object(
+            admin_auth,
+            'has_platform_permission',
+            new=AsyncMock(return_value=True),
+        ), patch.object(
+            verification_routes,
+            '_request',
+            new=AsyncMock(return_value=response_from_db),
+        ) as request:
+            response = self.client.get('/admin/verification/teachers/suspended')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), [])
+        self.assertEqual(
+            request.await_args.kwargs['params']['verification_status'],
+            'eq.suspended',
+        )
+        self.assertTrue(request.await_args.kwargs['service'])
+
+    def test_application_history_endpoint_filters_approved_teacher_applications(self):
+        response_from_db = Mock()
+        response_from_db.is_error = False
+        response_from_db.json.return_value = []
+        with patch.object(
+            admin_auth,
+            'has_platform_permission',
+            new=AsyncMock(return_value=True),
+        ), patch.object(
+            verification_routes,
+            '_request',
+            new=AsyncMock(return_value=response_from_db),
+        ) as request:
+            response = self.client.get('/admin/verification/teacher-applications?status=approved')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), [])
+        self.assertEqual(request.await_args.kwargs['params']['status'], 'eq.approved')
+        self.assertIn('reviewed_at,decision_reason', request.await_args.kwargs['params']['select'])
+
+    def test_institution_queue_filters_suspended_institutions(self):
+        response_from_db = Mock()
+        response_from_db.is_error = False
+        response_from_db.json.return_value = []
+        with patch.object(
+            admin_auth,
+            'has_platform_permission',
+            new=AsyncMock(return_value=True),
+        ), patch.object(
+            verification_routes,
+            '_request',
+            new=AsyncMock(return_value=response_from_db),
+        ) as request:
+            response = self.client.get('/admin/verification/institutions?status=suspended')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), [])
+        self.assertEqual(request.await_args.kwargs['params']['status'], 'eq.suspended')
+
+    def test_teacher_reactivation_uses_audited_database_workflow(self):
+        with patch.object(
+            admin_auth,
+            'has_platform_permission',
+            new=AsyncMock(return_value=True),
+        ), patch.object(
+            verification_routes,
+            '_rpc',
+            new=AsyncMock(return_value='teacher-id'),
+        ) as rpc:
+            response = self.client.post(
+                '/admin/verification/teachers/22222222-2222-2222-2222-222222222222/reactivate',
+                json={'reason': 'Suspension review completed.'},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {
+            'teacher_id': 'teacher-id',
+            'status': 'approved',
+        })
+        self.assertEqual(rpc.await_args.args[0], 'reactivate_suspended_teacher')
+        self.assertEqual(rpc.await_args.args[2]['p_reason'], 'Suspension review completed.')
+
     def test_invalid_reason_is_rejected_by_request_schema(self):
         with patch.object(
             admin_auth,

@@ -7,10 +7,25 @@ const emptyMetrics: AdminDashboardMetrics = {
   students: 0,
   teachers: 0,
   parents: 0,
-  verified_teachers: null,
-  pending_teachers: null,
-  teacher_verification_supported: false,
-  institutions_represented: 0,
+  institution_admins: 0,
+  active_accounts: 0,
+  suspended_accounts: 0,
+  total_institutions: 0,
+  institutions_pending: 0,
+  institutions_approved: 0,
+  institutions_rejected: 0,
+  institutions_suspended: 0,
+  teacher_applications_pending: 0,
+  teacher_applications_approved: 0,
+  teacher_applications_rejected: 0,
+  teachers_suspended: 0,
+  pending_admin_actions: 0,
+  active_students_7d: 0,
+  active_students_30d: 0,
+  focus_sessions_30d: 0,
+  registration_growth: [],
+  focus_usage: [],
+  recent_registrations: [],
 }
 
 let AdminDashboardView: typeof import('./AdminDashboard').AdminDashboardView
@@ -57,7 +72,7 @@ describe('AdminDashboardView', () => {
     expect(markup).not.toContain('Registered users</h2>')
   })
 
-  it('renders empty states and marks unsupported teacher verification explicitly', () => {
+  it('renders empty states and real summary sections without inventing chart data', () => {
     const markup = renderToStaticMarkup(
       <AdminDashboardView
         metrics={{ status: 'loaded', data: emptyMetrics }}
@@ -67,7 +82,10 @@ describe('AdminDashboardView', () => {
 
     expect(markup).toContain('No registered users are present yet.')
     expect(markup).toContain('No administrative activity was recorded')
-    expect(markup.match(/Not tracked/g)).toHaveLength(2)
-    expect(markup).toContain('Verification status is not stored in the current schema')
+    expect(markup).toContain('Institution administrators')
+    expect(markup).toContain('Pending teacher applications')
+    expect(markup).toContain('User registrations · 12 months')
+    expect(markup).toContain('Student focus sessions · 12 weeks')
+    expect(markup.match(/No chart data is available/g)).toHaveLength(2)
   })
 })

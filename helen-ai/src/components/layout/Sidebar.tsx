@@ -8,14 +8,22 @@ import {
   BookOpen,
   BadgeCheck,
   Bot,
+  Building2,
   CalendarDays,
   ChartNoAxesCombined,
+  ClipboardCheck,
   Files,
+  GraduationCap,
+  Heart,
   House,
   LayoutDashboard,
   NotebookPen,
+  ScrollText,
+  Settings,
+  ShieldCheck,
   SlidersHorizontal,
   Timer,
+  Users,
 } from 'lucide-react'
 
 // Local cn helper (no external utility dep needed)
@@ -48,20 +56,7 @@ const NAV_ITEMS = {
   ],
   admin: [
     { href: '/dashboard', label: 'Home', icon: HomeIcon },
-    { href: '/users', label: 'Users', icon: UsersIcon },
-    { href: '/reports', label: 'Reports', icon: ReportsIcon },
   ],
-}
-
-const ADMIN_DASHBOARD_ITEM = {
-  href: '/admin/dashboard',
-  label: 'Platform Admin',
-  icon: LayoutDashboard,
-}
-const ADMIN_VERIFICATION_ITEM = {
-  href: '/admin/verification',
-  label: 'Verification review',
-  icon: BadgeCheck,
 }
 
 function HomeIcon({ className }: { className?: string }) {
@@ -116,29 +111,6 @@ function ChildProgressIcon({ className }: { className?: string }) {
   )
 }
 
-function UsersIcon({ className }: { className?: string }) {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
-      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
-      <circle cx="12" y="7" r="4"/>
-      <line x1="12" y1="11" x2="12" y2="15"/>
-      <line x1="9" y1="13" x2="15" y2="13"/>
-    </svg>
-  )
-}
-
-function ReportsIcon({ className }: { className?: string }) {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
-      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-      <polyline points="14 2 14 8 20 8"/>
-      <line x1="16" y1="13" x2="8" y2="13"/>
-      <line x1="16" y1="17" x2="8" y2="17"/>
-      <line x1="10" y1="9" x2="8" y2="9"/>
-    </svg>
-  )
-}
-
 function XIcon({ className }: { className?: string }) {
   return (
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
@@ -153,11 +125,17 @@ export function Sidebar({
   onClose,
   canAccessAdminDashboard,
   canAccessVerificationManagement,
+  canAccessAdminUsers,
+  canAccessAdminActivity,
+  canManageAdminPermissions,
 }: {
   isOpen: boolean
   onClose: () => void
   canAccessAdminDashboard: boolean
   canAccessVerificationManagement: boolean
+  canAccessAdminUsers: boolean
+  canAccessAdminActivity: boolean
+  canManageAdminPermissions: boolean
 }) {
   const { profile } = useAuth()
   const location = useLocation()
@@ -177,8 +155,32 @@ export function Sidebar({
     : baseItems
   const items = [
     ...roleItems,
-    ...(canAccessAdminDashboard ? [ADMIN_DASHBOARD_ITEM] : []),
-    ...(canAccessVerificationManagement ? [ADMIN_VERIFICATION_ITEM] : []),
+    ...(canAccessAdminDashboard
+      ? [{ href: '/admin/dashboard', label: 'Overview', icon: LayoutDashboard }]
+      : []),
+    ...(canAccessAdminUsers
+      ? [
+          { href: '/admin/users', label: 'Users', icon: Users },
+          { href: '/admin/teachers', label: 'Teachers', icon: GraduationCap },
+          { href: '/admin/parents', label: 'Parents', icon: Heart },
+          { href: '/admin/students', label: 'Students', icon: BookOpen },
+        ]
+      : []),
+    ...(canAccessVerificationManagement
+      ? [
+          { href: '/admin/institutions', label: 'Institutions', icon: Building2 },
+          { href: '/admin/verification', label: 'Verification Requests', icon: ClipboardCheck },
+        ]
+      : []),
+    ...(canAccessAdminActivity
+      ? [{ href: '/admin/activity', label: 'Admin Activity', icon: ScrollText }]
+      : []),
+    ...(canManageAdminPermissions
+      ? [{ href: '/admin/permissions', label: 'Permissions', icon: ShieldCheck }]
+      : []),
+    ...(canAccessAdminDashboard || canAccessAdminUsers
+      ? [{ href: '/admin/settings', label: 'Settings', icon: Settings }]
+      : []),
   ]
   const isTeacher = role === 'teacher'
 

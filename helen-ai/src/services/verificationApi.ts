@@ -2,6 +2,7 @@ import { attentionRequest } from '@/services/attentionApi'
 import { apiBaseUrl } from '@/services/api'
 
 export type VerificationStatus = 'draft' | 'pending' | 'approved' | 'rejected' | 'suspended'
+export type InstitutionReviewStatus = Exclude<VerificationStatus, 'draft'>
 
 export interface TeacherApplication {
   id: string
@@ -28,6 +29,8 @@ export interface Institution {
   contact_phone: string
   status: VerificationStatus
   submitted_by?: string
+  submitted_at?: string
+  decided_at?: string | null
   decision_reason?: string | null
 }
 
@@ -154,22 +157,33 @@ export async function uploadVerificationDocument(
   return { document_id: payload.document_id, filename: payload.filename }
 }
 
-export const getTeacherApplicationsForReview = (token: string, signal?: AbortSignal) =>
+export const getTeacherApplicationsForReview = (
+  token: string,
+  signal?: AbortSignal,
+  status: 'pending' | 'approved' | 'rejected' = 'pending',
+) =>
   attentionRequest<TeacherApplicationReview[]>(
-    '/admin/verification/teacher-applications',
+    `/admin/verification/teacher-applications?status=${status}`,
     token,
     { signal },
   )
 
-export const getInstitutionApplicationsForReview = (token: string, signal?: AbortSignal) =>
+export const getInstitutionApplicationsForReview = (
+  token: string,
+  signal?: AbortSignal,
+  status: InstitutionReviewStatus = 'pending',
+) =>
   attentionRequest<Institution[]>(
-    '/admin/verification/institutions',
+    `/admin/verification/institutions?status=${status}`,
     token,
     { signal },
   )
 
 export const getVerifiedTeachers = (token: string, signal?: AbortSignal) =>
   attentionRequest<VerifiedTeacher[]>('/admin/verification/teachers', token, { signal })
+
+export const getSuspendedTeachers = (token: string, signal?: AbortSignal) =>
+  attentionRequest<VerifiedTeacher[]>('/admin/verification/teachers/suspended', token, { signal })
 
 export const getManagedInstitutionsForReview = (token: string, signal?: AbortSignal) =>
   attentionRequest<Institution[]>('/admin/verification/institutions/managed', token, { signal })
@@ -236,6 +250,13 @@ export const decideTeacherApplication = (
 export const suspendTeacher = (token: string, teacherId: string, reason: string) =>
   attentionRequest<{ teacher_id: string; status: string }>(
     `/admin/verification/teachers/${teacherId}/suspend`,
+    token,
+    jsonBody({ reason }),
+  )
+
+export const reactivateTeacher = (token: string, teacherId: string, reason: string) =>
+  attentionRequest<{ teacher_id: string; status: string }>(
+    `/admin/verification/teachers/${teacherId}/reactivate`,
     token,
     jsonBody({ reason }),
   )

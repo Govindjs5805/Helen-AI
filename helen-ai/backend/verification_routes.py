@@ -473,6 +473,7 @@ async def get_verification_document_url(
 
 @router.get('/admin/verification/teacher-applications')
 async def list_teacher_applications(
+    status: Literal['pending', 'approved', 'rejected'] = 'pending',
     _identity: AuthenticatedIdentity = Depends(teacher_review_access),
 ) -> list[dict[str, Any]]:
     response = await _request(
@@ -480,9 +481,9 @@ async def list_teacher_applications(
         'rest/v1/teacher_verification_applications',
         service=True,
         params={
-            'status': 'eq.pending',
-            'select': 'id,teacher_id,institution_id,details,status,submitted_at',
-            'order': 'submitted_at.asc',
+            'status': f'eq.{status}',
+            'select': 'id,teacher_id,institution_id,details,status,submitted_at,reviewed_at,decision_reason',
+            'order': 'submitted_at.desc',
             'limit': '100',
         },
     )
@@ -519,6 +520,7 @@ async def list_teacher_applications(
 
 @router.get('/admin/verification/institutions')
 async def list_institution_applications(
+    status: Literal['pending', 'approved', 'rejected', 'suspended'] = 'pending',
     _identity: AuthenticatedIdentity = Depends(institution_review_access),
 ) -> list[dict[str, Any]]:
     response = await _request(
@@ -526,9 +528,9 @@ async def list_institution_applications(
         'rest/v1/institutions',
         service=True,
         params={
-            'status': 'eq.pending',
-            'select': 'id,name,institution_type,location,contact_name,contact_email,contact_phone,submitted_by,submitted_at',
-            'order': 'submitted_at.asc',
+            'status': f'eq.{status}',
+            'select': 'id,name,institution_type,location,contact_name,contact_email,contact_phone,status,submitted_by,submitted_at,decided_at,decision_reason',
+            'order': 'submitted_at.desc',
             'limit': '100',
         },
     )
@@ -544,12 +546,23 @@ async def list_institution_applications(
 async def list_verified_teachers(
     _identity: AuthenticatedIdentity = Depends(teacher_review_access),
 ) -> list[dict[str, Any]]:
+    return await _list_teachers_by_status('approved')
+
+
+@router.get('/admin/verification/teachers/suspended')
+async def list_suspended_teachers(
+    _identity: AuthenticatedIdentity = Depends(teacher_review_access),
+) -> list[dict[str, Any]]:
+    return await _list_teachers_by_status('suspended')
+
+
+async def _list_teachers_by_status(status: Literal['approved', 'suspended']) -> list[dict[str, Any]]:
     response = await _request(
         'GET',
         'rest/v1/teacher_profiles',
         service=True,
         params={
-            'verification_status': 'eq.approved',
+            'verification_status': f'eq.{status}',
             'select': 'id,institute_name,place,designation,institution_id,verification_status',
             'order': 'verification_updated_at.desc',
             'limit': '100',
@@ -558,7 +571,9 @@ async def list_verified_teachers(
     if response.is_error:
         _handle_database_error(response)
     rows = _json(response)
-    if not isinstance(rows, list) or not rows:
+    if not isinstance(rows, list):
+        raise HTTPException(status_code=502, detail='Teacher records are unavailable.')
+    if not rows:
         return []
     ids = ','.join(str(row['id']) for row in rows if isinstance(row, dict))
     profiles_response = await _request(
@@ -761,6 +776,20 @@ async def suspend_teacher(
         {'p_teacher_id': str(teacher_id), 'p_reason': body.reason},
     )
     return {'teacher_id': result, 'status': 'suspended'}
+
+
+@router.post('/admin/verification/teachers/{teacher_id}/reactivate')
+async def reactivate_teacher(
+    teacher_id: UUID,
+    body: SuspensionRequest,
+    identity: AuthenticatedIdentity = Depends(teacher_review_access),
+) -> dict[str, Any]:
+    result = await _rpc(
+        'reactivate_suspended_teacher',
+        identity,
+        {'p_teacher_id': str(teacher_id), 'p_reason': body.reason},
+    )
+    return {'teacher_id': result, 'status': 'approved'}
 
 
 @router.post('/admin/verification/institutions/{institution_id}/decision')

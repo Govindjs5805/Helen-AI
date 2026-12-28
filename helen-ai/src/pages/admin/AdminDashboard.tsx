@@ -46,6 +46,43 @@ function MetricCard({
   )
 }
 
+function TrendChart({
+  title,
+  points,
+  valueLabel,
+}: {
+  title: string
+  points: { label: string; value: number }[]
+  valueLabel: string
+}) {
+  const maxValue = Math.max(1, ...points.map(point => point.value))
+  return (
+    <section className="rounded-2xl border border-blue-100 bg-white p-5 dark:border-blue-900/70 dark:bg-[#0D2042]">
+      <h2 className="font-heading text-lg font-bold text-slate-900 dark:text-white">{title}</h2>
+      {points.length === 0 ? (
+        <p className="mt-4 text-sm text-slate-600 dark:text-slate-300">No chart data is available.</p>
+      ) : (
+        <div className="mt-5 flex min-h-40 items-end gap-2" role="img" aria-label={`${title}; ${valueLabel}`}>
+          {points.map(point => {
+            const height = point.value === 0 ? 2 : Math.max(8, (point.value / maxValue) * 100)
+            return (
+              <div key={point.label} className="flex min-w-0 flex-1 flex-col items-center justify-end gap-2">
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">{point.value}</span>
+                <div
+                  className="w-full rounded-t-md bg-blue-600 dark:bg-blue-400"
+                  style={{ height: `${height}px` }}
+                  title={`${point.label}: ${point.value} ${valueLabel}`}
+                />
+                <span className="w-full truncate text-center text-[10px] text-slate-500 dark:text-slate-300">{point.label}</span>
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </section>
+  )
+}
+
 function formatActivityDate(value: string): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return 'Time unavailable'
@@ -119,28 +156,98 @@ export function AdminDashboardView({ metrics, activity }: AdminDashboardViewProp
                 icon={Users}
               />
               <MetricCard
-                label="Verified teachers"
-                value={metrics.data.verified_teachers?.toLocaleString() ?? 'Not tracked'}
-                detail={metrics.data.teacher_verification_supported
-                  ? 'Teacher verification status'
-                  : 'Verification status is not stored in the current schema'}
-                icon={GraduationCap}
-              />
-              <MetricCard
-                label="Pending teachers"
-                value={metrics.data.pending_teachers?.toLocaleString() ?? 'Not tracked'}
-                detail={metrics.data.teacher_verification_supported
-                  ? 'Teacher verification status'
-                  : 'Verification status is not stored in the current schema'}
-                icon={GraduationCap}
-              />
-              <MetricCard
-                label="Institutions represented"
-                value={metrics.data.institutions_represented.toLocaleString()}
-                detail="Distinct institute names in teacher profiles"
+                label="Institution administrators"
+                value={metrics.data.institution_admins.toLocaleString()}
+                detail="Users with an active institution assignment"
                 icon={Building2}
               />
+              <MetricCard
+                label="Pending teacher applications"
+                value={metrics.data.teacher_applications_pending.toLocaleString()}
+                detail="Awaiting an authorized verification decision"
+                icon={GraduationCap}
+              />
+              <MetricCard
+                label="Pending institutions"
+                value={metrics.data.institutions_pending.toLocaleString()}
+                detail="Awaiting an authorized institution decision"
+                icon={Building2}
+              />
+              <MetricCard
+                label="Approved institutions"
+                value={metrics.data.institutions_approved.toLocaleString()}
+                detail={`${metrics.data.total_institutions.toLocaleString()} total institutions`}
+                icon={Building2}
+              />
+              <MetricCard
+                label="Suspended accounts"
+                value={metrics.data.suspended_accounts.toLocaleString()}
+                detail={`${metrics.data.active_accounts.toLocaleString()} active accounts`}
+                icon={Users}
+              />
+              <MetricCard
+                label="Pending admin actions"
+                value={metrics.data.pending_admin_actions.toLocaleString()}
+                detail="Platform permission changes requiring review"
+                icon={Activity}
+              />
+              <MetricCard
+                label="Suspended teachers"
+                value={metrics.data.teachers_suspended.toLocaleString()}
+                detail={`${metrics.data.teacher_applications_approved.toLocaleString()} approved applications`}
+                icon={GraduationCap}
+              />
             </div>
+            <div className="grid gap-4 lg:grid-cols-2">
+              <TrendChart
+                title="User registrations · 12 months"
+                points={metrics.data.registration_growth.map(point => ({
+                  label: point.month.slice(5),
+                  value: point.registrations,
+                }))}
+                valueLabel="registrations"
+              />
+              <TrendChart
+                title="Student focus sessions · 12 weeks"
+                points={metrics.data.focus_usage.map(point => ({
+                  label: point.week.slice(5),
+                  value: point.sessions,
+                }))}
+                valueLabel="sessions"
+              />
+            </div>
+            <section className="grid gap-4 sm:grid-cols-3">
+              {[
+                ['Rejected institutions', metrics.data.institutions_rejected],
+                ['Suspended institutions', metrics.data.institutions_suspended],
+                ['Teacher applications rejected', metrics.data.teacher_applications_rejected],
+              ].map(([label, value]) => (
+                <div key={String(label)} className="rounded-xl border border-blue-100 bg-white p-4 dark:border-blue-900/70 dark:bg-[#0D2042]">
+                  <p className="text-sm text-slate-600 dark:text-slate-300">{label}</p>
+                  <p className="mt-1 text-2xl font-bold text-slate-950 dark:text-white">{Number(value).toLocaleString()}</p>
+                </div>
+              ))}
+            </section>
+            <section className="rounded-2xl border border-blue-100 bg-white p-5 dark:border-blue-900/70 dark:bg-[#0D2042]">
+              <h2 className="font-heading text-lg font-bold text-slate-900 dark:text-white">Recent registrations</h2>
+              {metrics.data.recent_registrations.length === 0 ? (
+                <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">No registrations have been recorded.</p>
+              ) : (
+                <ul className="mt-3 divide-y divide-blue-100 dark:divide-blue-900/70">
+                  {metrics.data.recent_registrations.map(user => (
+                    <li key={user.id} className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
+                      <div>
+                        <p className="font-semibold text-slate-900 dark:text-white">{user.full_name || 'Name not provided'}</p>
+                        <p className="text-xs text-slate-600 dark:text-slate-300">{user.email} · {user.role}</p>
+                      </div>
+                      <time className="text-xs text-slate-500 dark:text-slate-300" dateTime={user.created_at}>
+                        {formatActivityDate(user.created_at)}
+                      </time>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
           </>
         )}
       </section>
@@ -172,9 +279,11 @@ export function AdminDashboardView({ metrics, activity }: AdminDashboardViewProp
                     <p className="font-semibold capitalize text-slate-900 dark:text-white">
                       {item.action.replaceAll('_', ' ')}
                     </p>
-                    {item.permission && (
-                      <p className="text-xs text-slate-500 dark:text-slate-300">{item.permission}</p>
-                    )}
+                    <p className="text-xs text-slate-500 dark:text-slate-300">
+                      {item.permission || item.target_user_id || 'Platform event'}
+                      {item.actor_user_id ? ` · by ${item.actor_user_id}` : ''}
+                    </p>
+                    {item.reason && <p className="text-xs text-slate-600 dark:text-slate-300">{item.reason}</p>}
                   </div>
                   <time className="text-xs text-slate-500 dark:text-slate-300" dateTime={item.created_at}>
                     {formatActivityDate(item.created_at)}

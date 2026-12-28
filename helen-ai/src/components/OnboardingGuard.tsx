@@ -56,6 +56,7 @@ export function OnboardingGuard({ children }: { children: React.ReactNode }) {
         } else {
           setOnboardingComplete(false)
         }
+        
       } catch {
         if (!cancelled) setOnboardingComplete(false)
       } finally {

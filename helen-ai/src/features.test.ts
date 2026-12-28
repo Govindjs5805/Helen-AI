@@ -43,6 +43,18 @@ describe('student feature registry', () => {
     expect(paths).not.toContain('/conversation')
   })
 
+  it('offers all six tools when both hearing and visual needs are present', () => {
+    const features = featuresFor(['hearing_impairment', 'visual_impairment'])
+    expect(features.map(feature => feature.path)).toEqual([
+      '/describe-image',
+      '/voice-reader',
+      '/math-speech',
+      '/transcribe',
+      '/live-captions',
+      '/conversation',
+    ])
+  })
+
   it('gates each feature by its own accessibility need', () => {
     const needsByPath = new Map(STUDENT_FEATURES.map(feature => [feature.path, feature.needs]))
     expect(needsByPath.get('/describe-image')).toEqual(['visual_impairment'])
